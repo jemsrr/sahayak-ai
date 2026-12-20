@@ -1,24 +1,29 @@
-import { Bot, Cpu, Inbox, LayoutDashboard, LogOut, Menu, X } from 'lucide-react';
+import { Bot, Cpu, Inbox, LayoutDashboard, LogOut, Menu, Users, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router';
 import { useAuth } from '../context/AuthContext.jsx';
 import { api } from '../lib/api.js';
+import { visitorLabel } from '../lib/format.js';
 import { useSocketEvent } from '../lib/socket.js';
 import Logo from './Logo.jsx';
+import { useToast } from './Toast.jsx';
 import { cx } from './ui.jsx';
 
 const NAV = [
   { to: '/', label: 'Overview', icon: LayoutDashboard, end: true },
-  { to: '/bots', label: 'Bots', icon: Bot },
+  { to: '/bots', label: 'Bots', icon: Bot, managersOnly: true },
   { to: '/inbox', label: 'Inbox', icon: Inbox, badge: true },
-  { to: '/settings/ai', label: 'AI providers', icon: Cpu },
+  { to: '/settings/team', label: 'Team', icon: Users },
+  { to: '/settings/ai', label: 'AI providers', icon: Cpu, managersOnly: true },
 ];
 
 export default function AppLayout() {
-  const { user, org, logout } = useAuth();
+  const { user, org, canManage, logout } = useAuth();
+  const toast = useToast();
   const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [counts, setCounts] = useState(null);
+  const [team, setTeam] = useState(null); // { members, invites, grants }
   const debounce = useRef(null);
 
   const loadCounts = useCallback(() => {
@@ -35,10 +40,22 @@ export default function AppLayout() {
   }, [loadCounts]);
   useSocketEvent('message:new', scheduleCounts);
   useSocketEvent('conversation:updated', scheduleCounts);
+
+  const loadTeam = useCallback(() => {
+    api('/team').then(setTeam).catch(() => {});
+  }, []);
+  useEffect(loadTeam, [loadTeam, user?.role]); // what you can see and change depends on your role
+  useSocketEvent('team:updated', () => {
+    loadTeam();
+    scheduleCounts(); // the chats of someone who was removed are unassigned again
+  });
+  useSocketEvent('conversation:assigned', ({ conversation, by }) => toast.info(`${by} assigned a chat to you: ${visitorLabel(conversation)}`));
+
   useEffect(() => setMobileOpen(false), [location.pathname]);
 
   const fullBleed = location.pathname.startsWith('/inbox');
   const needsHuman = counts?.human || 0;
+  const context = { counts, refreshCounts: loadCounts, team, setTeam };
 
   return (
     <div className="min-h-screen lg:flex">
@@ -58,7 +75,7 @@ export default function AppLayout() {
           </button>
         </div>
         <nav className="flex-1 space-y-1 p-3" aria-label="Main">
-          {NAV.map((item) => (
+          {NAV.filter((item) => canManage || !item.managersOnly).map((item) => (
             <NavLink
               key={item.to}
               to={item.to}
@@ -89,7 +106,12 @@ export default function AppLayout() {
               <p className="truncate text-sm font-medium text-slate-900">{user?.name}</p>
               <p className="truncate text-xs text-slate-500">{org?.name}</p>
             </div>
-            <button onClick={logout} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700" title="Log out" aria-label="Log out">
+            <button
+              onClick={() => logout().catch((err) => toast.error(err.message))}
+              className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              title="Log out"
+              aria-label="Log out"
+            >
               <LogOut className="size-4" />
             </button>
           </div>
@@ -107,10 +129,10 @@ export default function AppLayout() {
           <span className="font-semibold">Sahayak AI</span>
         </header>
         {fullBleed ? (
-          <Outlet context={{ counts, refreshCounts: loadCounts }} />
+          <Outlet context={context} />
         ) : (
           <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
-            <Outlet context={{ counts, refreshCounts: loadCounts }} />
+            <Outlet context={context} />
           </main>
         )}
       </div>

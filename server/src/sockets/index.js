@@ -1,12 +1,11 @@
 // Real-time layer (Socket.IO).
-//  - Default namespace "/":  dashboard users, authenticated with their JWT, joined to room org:<orgId>
+//  - Default namespace "/":  dashboard users, authenticated with their access token, joined to the rooms
+//    org:<orgId>, user:<userId> and session:<sessionId>
 //  - Namespace "/widget":    website visitors, authenticated with conversation id + token, joined to conv:<id>
-import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
 import { Server } from 'socket.io';
-import { env } from '../config/env.js';
+import { authenticate } from '../middleware/auth.js';
 import { Conversation } from '../models/Conversation.js';
-import { User } from '../models/User.js';
 import { sha256 } from '../utils/crypto.js';
 
 let io = null;
@@ -15,17 +14,13 @@ export function initSockets(httpServer) {
   io = new Server(httpServer, { cors: { origin: '*' } });
 
   io.use(async (socket, next) => {
-    try {
-      const payload = jwt.verify(socket.handshake.auth?.token || '', env.jwtSecret);
-      const user = await User.findById(payload.sub).select('org role name').lean();
-      if (!user) return next(new Error('unauthorized'));
-      socket.data.user = { id: String(user._id), org: String(user.org), name: user.name };
-      next();
-    } catch {
-      next(new Error('unauthorized'));
-    }
+    socket.data.user = await authenticate(socket.handshake.auth?.token).catch(() => null);
+    next(socket.data.user ? undefined : new Error('unauthorized'));
   });
-  io.on('connection', (socket) => socket.join(`org:${socket.data.user.org}`));
+  io.on('connection', (socket) => {
+    const { org, id, sessionId } = socket.data.user;
+    socket.join([`org:${org}`, `user:${id}`, `session:${sessionId}`]);
+  });
 
   const widget = io.of('/widget');
   widget.use(async (socket, next) => {
@@ -48,6 +43,15 @@ export function initSockets(httpServer) {
 export function emitToOrg(orgId, event, payload) {
   io?.to(`org:${orgId}`).emit(event, payload);
 }
+
+export function emitToUser(userId, event, payload) {
+  io?.to(`user:${userId}`).emit(event, payload);
+}
+
+// After a disconnect the dashboard checks its session again (client/src/lib/socket.js): it signs out if the
+// session has ended, and otherwise reconnects with the user's current role.
+export const disconnectSession = (sessionId) => io?.in(`session:${sessionId}`).disconnectSockets(true);
+export const disconnectUser = (userId) => io?.in(`user:${userId}`).disconnectSockets(true);
 
 export function emitToVisitor(conversationId, event, payload) {
   io?.of('/widget').to(`conv:${conversationId}`).emit(event, payload);

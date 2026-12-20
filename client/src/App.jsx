@@ -1,30 +1,48 @@
+import { Lock } from 'lucide-react';
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router';
 import AppLayout from './components/AppLayout.jsx';
 import { ToastProvider } from './components/Toast.jsx';
-import { PageLoader } from './components/ui.jsx';
+import { EmptyState, PageLoader } from './components/ui.jsx';
 import { AuthProvider, useAuth } from './context/AuthContext.jsx';
 import AISettingsPage from './pages/AISettingsPage.jsx';
-import { LoginPage, RegisterPage } from './pages/AuthPages.jsx';
+import { AcceptInvitePage, LoginPage, RegisterPage } from './pages/AuthPages.jsx';
 import BotDetailPage from './pages/BotDetailPage.jsx';
 import BotsPage from './pages/BotsPage.jsx';
 import InboxPage from './pages/InboxPage.jsx';
 import OverviewPage from './pages/OverviewPage.jsx';
+import TeamPage from './pages/TeamPage.jsx';
 
-const OFFLINE_MESSAGE = "Can't reach the server. Trying again…";
+/** Shows the pages once it's known whether someone is signed in. */
+function SessionGate({ children }) {
+  const { loading, offline } = useAuth();
+  return loading ? <PageLoader message={offline && "Can't reach the server. Trying again…"} /> : children;
+}
 
 function RequireAuth({ children }) {
-  const { user, loading, offline } = useAuth();
+  const { user } = useAuth();
   const location = useLocation();
-  if (loading) return <PageLoader message={offline && OFFLINE_MESSAGE} />;
-  if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
-  return children;
+  return user ? children : <Navigate to="/login" replace state={{ from: location.pathname }} />;
 }
 
 function GuestOnly({ children }) {
-  const { user, loading, offline } = useAuth();
-  if (loading) return <PageLoader message={offline && OFFLINE_MESSAGE} />;
-  if (user) return <Navigate to="/" replace />;
-  return children;
+  return useAuth().user ? <Navigate to="/" replace /> : children;
+}
+
+/** Agents work in the Inbox. The server doesn't give them the data of these pages either. */
+function ManagersOnly({ children }) {
+  if (useAuth().canManage) return children;
+  return (
+    <EmptyState
+      icon={Lock}
+      title="This page is for owners and admins"
+      description="Ask the owner of your workspace if something needs to change here."
+      action={
+        <Link to="/inbox" className="text-sm font-medium text-indigo-600 hover:underline">
+          Go to the Inbox
+        </Link>
+      }
+    />
+  );
 }
 
 function NotFound() {
@@ -44,19 +62,23 @@ export default function App() {
     <BrowserRouter>
       <AuthProvider>
         <ToastProvider>
-          <Routes>
-            <Route path="/login" element={<GuestOnly><LoginPage /></GuestOnly>} />
-            <Route path="/register" element={<GuestOnly><RegisterPage /></GuestOnly>} />
-            <Route element={<RequireAuth><AppLayout /></RequireAuth>}>
-              <Route index element={<OverviewPage />} />
-              <Route path="bots" element={<BotsPage />} />
-              <Route path="bots/:botId" element={<BotDetailPage />} />
-              <Route path="inbox" element={<InboxPage />} />
-              <Route path="inbox/:conversationId" element={<InboxPage />} />
-              <Route path="settings/ai" element={<AISettingsPage />} />
-              <Route path="*" element={<NotFound />} />
-            </Route>
-          </Routes>
+          <SessionGate>
+            <Routes>
+              <Route path="/login" element={<GuestOnly><LoginPage /></GuestOnly>} />
+              <Route path="/register" element={<GuestOnly><RegisterPage /></GuestOnly>} />
+              <Route path="/invite" element={<AcceptInvitePage />} />
+              <Route element={<RequireAuth><AppLayout /></RequireAuth>}>
+                <Route index element={<OverviewPage />} />
+                <Route path="bots" element={<ManagersOnly><BotsPage /></ManagersOnly>} />
+                <Route path="bots/:botId" element={<ManagersOnly><BotDetailPage /></ManagersOnly>} />
+                <Route path="inbox" element={<InboxPage />} />
+                <Route path="inbox/:conversationId" element={<InboxPage />} />
+                <Route path="settings/team" element={<TeamPage />} />
+                <Route path="settings/ai" element={<ManagersOnly><AISettingsPage /></ManagersOnly>} />
+                <Route path="*" element={<NotFound />} />
+              </Route>
+            </Routes>
+          </SessionGate>
         </ToastProvider>
       </AuthProvider>
     </BrowserRouter>

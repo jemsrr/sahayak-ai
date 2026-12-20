@@ -3,7 +3,6 @@ import { Router } from 'express';
 import mongoose from 'mongoose';
 import { z } from 'zod';
 import { env } from '../config/env.js';
-import { requireRole } from '../middleware/auth.js';
 import { aiAssistLimiter } from '../middleware/rateLimits.js';
 import { ACTION_METHODS, BotAction, INPUT_TYPES } from '../models/BotAction.js';
 import { Message } from '../models/Message.js';
@@ -16,7 +15,6 @@ import { assertPublicHost } from '../utils/network.js';
 import { validateBody } from '../utils/validate.js';
 
 const router = Router({ mergeParams: true });
-const canManage = requireRole('owner', 'admin');
 const MAX_ACTIONS = 10; // models choose worse between many tools, and every tool costs tokens
 const STATS_DAYS = 30;
 const BLOCKED_HEADERS = new Set(['host', 'content-length', 'transfer-encoding', 'connection', 'upgrade', 'te', 'trailer', 'expect']);
@@ -163,7 +161,7 @@ router.get('/', async (req, res) => {
   res.json(await listActions(req.bot));
 });
 
-router.post('/', canManage, validateBody(actionFields), async (req, res) => {
+router.post('/', validateBody(actionFields), async (req, res) => {
   await assertRoomFor(req.bot, 1);
   const origin = await checkDefinition(req.body);
   await BotAction.create({ ...req.body, headers: sealHeaders(req.body.headers, origin, null), org: req.user.org, bot: req.bot._id });
@@ -171,7 +169,7 @@ router.post('/', canManage, validateBody(actionFields), async (req, res) => {
 });
 
 // Two ready-made actions that call the demo shop in demoStore.routes.js.
-router.post('/examples', canManage, async (req, res) => {
+router.post('/examples', async (req, res) => {
   const orders = `${env.publicServerUrl}/api/demo-store/orders/{{order_number}}`;
   const inputs = [
     { name: 'order_number', type: 'text', description: 'The order number, for example 1042', required: true },
@@ -206,7 +204,6 @@ router.post('/examples', canManage, async (req, res) => {
 // Sends one real request with sample values, for an action that may not be saved yet.
 router.post(
   '/test',
-  canManage,
   aiAssistLimiter,
   validateBody(actionFields.extend({ id: z.string().max(64).optional(), values: z.record(z.string(), z.unknown()).default({}) })),
   async (req, res) => {
@@ -220,7 +217,7 @@ router.post(
   },
 );
 
-router.patch('/:actionId', canManage, validateBody(actionFields.partial()), async (req, res) => {
+router.patch('/:actionId', validateBody(actionFields.partial()), async (req, res) => {
   const action = await findAction(req);
   // Turning an action on or off must always work, even if its address can't be reached right now.
   if (Object.keys(req.body).every((key) => key === 'enabled')) {
@@ -235,7 +232,7 @@ router.patch('/:actionId', canManage, validateBody(actionFields.partial()), asyn
   res.json(await listActions(req.bot));
 });
 
-router.delete('/:actionId', canManage, async (req, res) => {
+router.delete('/:actionId', async (req, res) => {
   const action = await findAction(req);
   await action.deleteOne();
   res.json(await listActions(req.bot));

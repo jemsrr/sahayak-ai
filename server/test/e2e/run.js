@@ -13,6 +13,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import mongoose from 'mongoose';
 import { startMockLLM } from './mock-llm.js';
+import { checkTeam } from './team-checks.js';
 
 const serverDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const verbose = Boolean(process.env.E2E_VERBOSE);
@@ -310,6 +311,7 @@ async function runChecks({ apiPort, mockUrl }) {
   r = await call('/analytics/overview?days=7&tz=Asia/Kolkata');
   ok(r.data.totals.conversations === 1 && r.data.totals.handoffs === 1 && r.data.daily.length === 7, `overview totals: ${JSON.stringify(r.data.totals)}`);
   ok(r.data.totals.aiMessages === 2, 'AI message count excludes the welcome message');
+  ok(r.data.totals.avgTeamReplyMs > 0, `the time until a teammate answered is measured (${r.data.totals.avgTeamReplyMs} ms)`);
   ok(r.data.setup.hasBot && r.data.setup.hasKnowledge && r.data.setup.hasConversation, 'setup checklist computed');
 
   // Runs after the analytics checks because a preview chat adds to the message-level stats.
@@ -461,6 +463,8 @@ async function runChecks({ apiPort, mockUrl }) {
   r = await ask('Where is my order 1042? My email is demo@example.com');
   ok(!r.started.includes('Check order status'), 'a turned-off action is not used');
   token = ownerToken;
+
+  await checkTeam({ API, mongoUri, botId: bot.id, owner: { email, password: 'password123' }, ok, section });
 
   return passed;
 }

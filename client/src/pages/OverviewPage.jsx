@@ -5,7 +5,7 @@ import ConversationsChart from '../components/ConversationsChart.jsx';
 import { Alert, Badge, Card, CardHeader, cx, EmptyState, PageHeader, PageLoader, SegmentedControl } from '../components/ui.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { api } from '../lib/api.js';
-import { compactNumber, formatDuration, formatNumber, percent, timeAgo, visitorLabel } from '../lib/format.js';
+import { compactNumber, formatDuration, formatNumber, formatWait, percent, timeAgo, visitorLabel } from '../lib/format.js';
 import { useSocketEvent } from '../lib/socket.js';
 
 const RANGES = [
@@ -64,7 +64,7 @@ function SetupChecklist({ setup }) {
 }
 
 export default function OverviewPage() {
-  const { user } = useAuth();
+  const { user, canManage } = useAuth();
   const [days, setDays] = useState(7);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -103,7 +103,7 @@ export default function OverviewPage() {
   return (
     <>
       <PageHeader title={`Welcome back, ${user?.name?.split(' ')[0] || 'there'}`} description="Here's how your AI support agent is doing." />
-      <SetupChecklist setup={data.setup} />
+      {canManage && <SetupChecklist setup={data.setup} />}
 
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <SegmentedControl label="Date range" options={RANGES} value={days} onChange={setDays} />
@@ -118,7 +118,11 @@ export default function OverviewPage() {
             value={percent(t.aiResolutionRate)}
             detail={t.conversations ? `${formatNumber(t.conversations - t.handoffs)} of ${formatNumber(t.conversations)} without a human` : 'No conversations yet'}
           />
-          <StatTile label="Handed to a human" value={compactNumber(t.handoffs)} detail="AI or visitor asked for help" />
+          <StatTile
+            label="Handed to a human"
+            value={compactNumber(t.handoffs)}
+            detail={t.avgTeamReplyMs == null ? 'AI or visitor asked for help' : `First reply after ${formatWait(t.avgTeamReplyMs)} on average`}
+          />
           <StatTile label="Avg AI reply time" value={formatDuration(t.avgLatencyMs)} detail="Time to generate a reply" />
           <StatTile label="Helpful ratings" value={rated ? percent(t.feedbackUp / rated) : '—'} detail={`${formatNumber(t.feedbackUp)} helpful · ${formatNumber(t.feedbackDown)} not helpful`} />
           <StatTile label="Tokens used" value={compactNumber(t.inputTokens + t.outputTokens)} detail={`${compactNumber(t.inputTokens)} in · ${compactNumber(t.outputTokens)} out`} />

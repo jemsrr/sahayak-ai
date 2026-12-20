@@ -1,6 +1,7 @@
 import { Check, Copy, ExternalLink } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Card, CardHeader } from '../../components/ui.jsx';
+import { useCopy } from '../../components/useCopy.js';
 import { API_URL } from '../../lib/api.js';
 
 let widgetScript = null;
@@ -23,16 +24,7 @@ function loadWidgetScript() {
 }
 
 function CodeBlock({ code }) {
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(code);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      /* clipboard blocked */
-    }
-  };
+  const [copied, copy] = useCopy(code);
   return (
     <div className="relative">
       <pre className="rounded-xl bg-slate-900 p-4 pr-14 font-mono text-[13px] leading-relaxed break-all whitespace-pre-wrap text-slate-100">

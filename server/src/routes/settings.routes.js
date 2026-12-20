@@ -2,7 +2,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { env } from '../config/env.js';
-import { requireRole } from '../middleware/auth.js';
 import { KnowledgeSource } from '../models/KnowledgeSource.js';
 import { Organization } from '../models/Organization.js';
 import {
@@ -24,7 +23,6 @@ import { validateBody } from '../utils/validate.js';
 import { publicOrg } from './auth.routes.js';
 
 const router = Router();
-const canManage = requireRole('owner', 'admin');
 
 async function aiSettingsResponse(orgId) {
   const org = await Organization.findById(orgId);
@@ -71,7 +69,6 @@ router.get('/ai', async (req, res) => {
 // Save / replace a provider's API key (encrypted) and/or base URL, then verify it with a cheap call.
 router.put(
   '/ai/providers/:providerId',
-  canManage,
   validateBody(z.object({ apiKey: z.string().trim().max(500).optional(), baseUrl: z.string().trim().max(300).optional() })),
   async (req, res) => {
     const { providerId } = req.params;
@@ -110,7 +107,7 @@ router.put(
   },
 );
 
-router.delete('/ai/providers/:providerId', canManage, async (req, res) => {
+router.delete('/ai/providers/:providerId', async (req, res) => {
   getProviderMeta(req.params.providerId);
   const org = await Organization.findById(req.user.org);
   org.providers.delete(req.params.providerId);
@@ -145,7 +142,7 @@ const embeddingSchema = z.object({
   dimensions: nullableNumber(z.number().int().min(64).max(8192)),
 });
 
-router.put('/ai', canManage, validateBody(z.object({ chat: chatSchema.optional(), embedding: embeddingSchema.optional() })), async (req, res) => {
+router.put('/ai', validateBody(z.object({ chat: chatSchema.optional(), embedding: embeddingSchema.optional() })), async (req, res) => {
   const { chat, embedding } = req.body;
   const org = await Organization.findById(req.user.org);
   if (chat) {
@@ -197,7 +194,7 @@ router.post(
 );
 
 // Re-embed every source that was indexed with a different embedding model (or failed).
-router.post('/ai/reindex', canManage, async (req, res) => {
+router.post('/ai/reindex', async (req, res) => {
   const org = await Organization.findById(req.user.org);
   const signature = embeddingSignature(org.toObject().aiSettings.embedding);
   const queued = await reindexSources({
@@ -207,7 +204,7 @@ router.post('/ai/reindex', canManage, async (req, res) => {
   res.json({ queued });
 });
 
-router.patch('/org', canManage, validateBody(z.object({ name: z.string().trim().min(2).max(100) })), async (req, res) => {
+router.patch('/org', validateBody(z.object({ name: z.string().trim().min(2).max(100) })), async (req, res) => {
   const org = await Organization.findByIdAndUpdate(req.user.org, { $set: { name: req.body.name } }, { returnDocument: 'after' });
   res.json({ org: publicOrg(org) });
 });

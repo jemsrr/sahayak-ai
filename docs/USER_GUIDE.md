@@ -4,11 +4,11 @@ This guide covers setting up an AI support assistant for your website, answering
 
 **Who this guide is for:**
 - **Business owners**, who set up bots, knowledge and AI providers.
-- **Support teammates**, who answer chats in the Inbox. Sections 8 and 9 are for you.
+- **Support teammates**, who answer chats in the Inbox. Open the invite link you were sent and choose a password. Then read sections 8 and 9.
 
 To install and run Sahayak itself, see the [README](../README.md#quick-start).
 
-> **About the screenshots:** they show a made-up shop, "Acme Store". The chat, Inbox and Knowledge gaps pictures show real Google Gemini answers. The **Preview & install** and **Overview** pictures come from the built-in test AI (see [section 15](#15-try-it-without-an-api-key)), so AI text in them starts with "Mock".
+> **About the screenshots:** they show a made-up shop, "Acme Store". The chat, Inbox and Knowledge gaps pictures show real Google Gemini answers. The **Preview & install** and **Overview** pictures come from the built-in test AI (see [section 16](#16-try-it-without-an-api-key)), so AI text in them starts with "Mock".
 
 ## Contents
 
@@ -25,12 +25,13 @@ To install and run Sahayak itself, see the [README](../README.md#quick-start).
 11. [Let the bot do things: AI actions](#11-let-the-bot-do-things-ai-actions)
 12. [Track results on the Overview](#12-track-results-on-the-overview)
 13. [Switch AI providers](#13-switch-ai-providers)
-14. [A simple routine](#14-a-simple-routine)
-15. [Try it without an API key](#15-try-it-without-an-api-key)
-16. [Limits](#16-limits)
-17. [Troubleshooting](#17-troubleshooting)
-18. [Privacy and data](#18-privacy-and-data)
-19. [FAQ](#19-faq)
+14. [Work as a team](#14-work-as-a-team)
+15. [A simple routine](#15-a-simple-routine)
+16. [Try it without an API key](#16-try-it-without-an-api-key)
+17. [Limits](#17-limits)
+18. [Troubleshooting](#18-troubleshooting)
+19. [Privacy and data](#19-privacy-and-data)
+20. [FAQ](#20-faq)
 
 ---
 
@@ -43,7 +44,7 @@ To install and run Sahayak itself, see the [README](../README.md#quick-start).
 
 | Term | Meaning |
 |---|---|
-| **Workspace** | Your company account. All bots, knowledge, chats and AI settings belong to it. |
+| **Workspace** | Your company account. All bots, knowledge, chats, teammates and AI settings belong to it. |
 | **Bot** | One AI assistant with its own knowledge, tone, look and install code. Use one per website or brand. |
 | **Knowledge source** | One file, web page or text you added. Sahayak splits it into small pieces ("chunks") that the bot can search. |
 | **Action** | Something the bot can do through your own API, such as checking an order. |
@@ -54,6 +55,8 @@ To install and run Sahayak itself, see the [README](../README.md#quick-start).
 ## 2. Get started
 
 ### 2.1 Create your account
+
+> **Did a colleague invite you?** Don't create an account. Open the invite link they sent you, and you join their workspace.
 
 1. Open Sahayak. If you run it on your own computer, that's **http://localhost:5173** after `npm run dev`.
 2. Click **Create a free account**.
@@ -196,7 +199,7 @@ Open **Inbox** in the sidebar. New chats and messages appear live, so there's no
 
 ### Chat list
 
-Use the filters at the top: **All**, **Needs human**, **With AI** and **Resolved**. Each one shows its count. A red or amber mood badge, such as **Frustrated**, marks upset customers, so you can answer them first (see [section 9](#9-ai-help-in-the-inbox-summaries-and-reply-drafts)).
+Use the filters at the top: **All**, **Needs human**, **With AI** and **Resolved**. Each one shows its count. Teams also see **Mine** and **Unassigned** (see [Share chats with your team](#share-chats-with-your-team)). A red or amber mood badge, such as **Frustrated**, marks upset customers, so you can answer them first (see [section 9](#9-ai-help-in-the-inbox-summaries-and-reply-drafts)).
 
 ### Chat statuses
 
@@ -221,6 +224,17 @@ If you reply to a chat that is **With AI**, you take it over automatically and t
 | **Take over** | Stops the AI so you can handle the chat yourself. |
 | **Hand back to AI** | The bot answers the visitor's next messages again. |
 | **Resolve** | Closes the chat when the issue is sorted. |
+
+### Share chats with your team
+
+When your workspace has two or more people, each chat that needs a human can belong to one of them.
+
+- **Assign a chat:** pick a name in the list at the top of the chat. That person sees a message in their dashboard, if it's open.
+- **Make it yours:** reply to an unassigned chat, or click **Take over** on a chat that is with the AI.
+- **Find chats:** **Mine** shows the chats assigned to you, and **Unassigned** the ones nobody has picked up yet.
+- **Hand back to AI** clears the name.
+
+[Section 14](#14-work-as-a-team) explains how to add people.
 
 ### Check how the AI answered
 
@@ -353,7 +367,7 @@ Choose **7 days**, **30 days** or **90 days** at the top.
 |---|---|
 | **Conversations** | Chats started by visitors. Dashboard previews are not included. |
 | **Resolved by AI** | The share of chats that never needed a person. |
-| **Handed to a human** | Chats that the AI or the visitor sent to your team. |
+| **Handed to a human** | Chats that the AI or the visitor sent to your team. The small text shows how long customers waited for your team's first reply, on average. |
 | **Avg AI reply time** | How long the AI takes to write an answer. |
 | **Helpful ratings** | The share of rated answers that got a 👍. |
 | **Tokens used** | AI usage in tokens (input · output), as reported by the provider. |
@@ -397,15 +411,58 @@ You can set chat and embeddings to different providers. For example, you can use
 - **Embedding model:** your existing knowledge has to be **re-indexed**, because search vectors from different models can't be compared. A yellow **Knowledge needs re-indexing** banner appears. Click **Re-index now** there, or **Re-index** on a bot's Knowledge tab. Until re-indexing finishes, bots can't search the old sources.
 - **API keys:** keys are encrypted before they're stored and are never shown again. To change a key, paste the new one in its place.
 
-## 14. A simple routine
+## 14. Work as a team
+
+Everyone who answers your customers can have their own login. You decide what they can do, and you share the chats in the Inbox.
+
+![Team page with three people, their roles, and one open invite](images/team.jpg)
+
+### Invite a teammate
+
+1. Click **Team** in the sidebar, then **Invite teammate**.
+2. Enter their **Email** and choose a **Role**.
+3. Click **Create invite link**, then **Copy link**.
+4. Send the link to that person yourself, for example by email or WhatsApp. Sahayak doesn't send it.
+
+Your teammate opens the link, enters their name and chooses a password. From then on, they sign in with the email address you invited.
+
+- A link works **once** and expires after **7 days**. Until then it's listed under **Open invites**: **Show link** shows it again, and **Cancel** stops it from working.
+- Whoever has the link can use it, so send it only to that person.
+- An email address belongs to one workspace. Someone who already has their own Sahayak account needs another address.
+
+### Roles
+
+| What they can do | Owner | Admin | Agent |
+|---|:-:|:-:|:-:|
+| Answer chats in the Inbox, with AI help | ✅ | ✅ | ✅ |
+| See the Overview and the team list | ✅ | ✅ | ✅ |
+| Set up bots, knowledge and actions | ✅ | ✅ | — |
+| Change AI providers and API keys | ✅ | ✅ | — |
+| Invite and remove agents | ✅ | ✅ | — |
+| Invite and remove admins, and change roles | ✅ | — | — |
+
+The person who created the workspace is the owner. There is one owner, and handing the workspace to someone else isn't possible yet.
+
+### Change a role or remove someone
+
+- **Change a role:** the owner picks another role in the list next to the person's name. It takes effect right away.
+- **Remove someone:** click **Remove**, then confirm. This deletes their login and signs them out everywhere at once. Their chats go back to **Unassigned**, and their replies keep their name.
+
+### Sign in and out
+
+- You stay signed in on a device until you haven't used Sahayak there for 30 days.
+- **Log out** (the icon next to your name) signs out this browser. **Sign out on all devices**, next to your own name on the **Team** page, signs you out everywhere. Use it when you've lost a device.
+- **Forgot your password?** There's no reset yet. A teammate can be removed and invited again. The owner can't, so if that's you, keep your password in a password manager.
+
+## 15. A simple routine
 
 | When | Who | What |
 |---|---|---|
-| Every day | Support team | Clear **Needs human**, starting with **Frustrated** and **Negative** chats. Use **Suggest reply** to answer faster. **Resolve** finished chats. |
+| Every day | Support team | Pick up **Unassigned** chats, then clear **Mine**, starting with **Frustrated** and **Negative** chats. Use **Suggest reply** to answer faster. **Resolve** finished chats. |
 | Every week | Owner | Run **Knowledge gaps** for 7 days and answer the top questions. Look through 👎 answers in the Inbox. Check the trends on the **Overview**. |
 | When something changes | Owner | Update knowledge, such as prices, policies, holidays or new products. Delete old sources. Test in the **Live preview**. |
 
-## 15. Try it without an API key
+## 16. Try it without an API key
 
 Sahayak includes a small **test AI** (a mock that speaks the OpenAI API), so you can click through every feature offline.
 
@@ -423,11 +480,14 @@ How the test AI behaves:
 
 Switch back to a real provider before you go live.
 
-## 16. Limits
+## 17. Limits
 
 | What | Limit |
 |---|---|
-| Sign-in and sign-up attempts | 30 per 15 minutes per IP address |
+| People in a workspace, including open invites | 50 |
+| Invite links | Work once, expire after 7 days |
+| Staying signed in | 30 days after your last visit |
+| Attempts to sign in, sign up or join a team | 30 per 15 minutes per IP address |
 | New chats from one visitor | 20 per 10 minutes per IP address |
 | Visitor messages | 20 per minute per IP address |
 | AI help: Suggest reply, Polish, Summarize, Knowledge gaps, Suggest from knowledge | 20 per minute per teammate |
@@ -441,7 +501,7 @@ Switch back to a real provider before you go live.
 
 Your AI provider also has its own limits, especially on free tiers.
 
-## 17. Troubleshooting
+## 18. Troubleshooting
 
 | Problem | What to do |
 |---|---|
@@ -461,16 +521,21 @@ Your AI provider also has its own limits, especially on free tiers.
 | The bot doesn't use an action | Check that it isn't turned off, and make **When should the bot use it?** more specific. Then try it in the preview. |
 | An action shows **failed** | Open it in the Inbox to see the reason, then use **Test it** on the Actions tab. "HTTP 401" or "403" means the API key in the headers is wrong. "The API redirected" means you should use the final URL. |
 | Knowledge gaps says "No chats in this period yet" | Choose a longer period. Only real visitor chats are analysed, not previews. |
+| "This invite link no longer works." | It was already used, cancelled, replaced by a newer invite, or is older than 7 days. Part of the link may also be missing: copy all of it. Otherwise ask for a new invite. |
+| "This page is for owners and admins" | Your role is **Agent**. Ask the owner if something needs to change there. |
+| You suddenly see the sign-in page | You haven't used Sahayak on this device for 30 days, you clicked **Sign out on all devices**, or you were removed from the team. Sign in again, or ask the owner. |
+| "Sign-in is not allowed from this address." | The dashboard runs at an address the server doesn't know. Whoever runs the server adds it to the `CLIENT_URL` setting. |
 
-## 18. Privacy and data
+## 19. Privacy and data
 
 - Your knowledge, chats and visitor emails are stored in your own MongoDB database.
 - API keys, including the ones in action headers, are encrypted with AES-256-GCM before they're stored, and they're never sent back to the browser.
 - To write answers, summaries and drafts, Sahayak sends parts of the chat, your knowledge and the results of actions to the AI provider you chose. Pick a provider and plan whose data terms suit your business. Free tiers may use your prompts to improve their models.
 - **Treat knowledge as public.** The bot can quote anything in it to any visitor. Don't upload internal-only information such as staff details, margins or passwords.
 - Deleting a bot permanently deletes its knowledge and conversations.
+- Removing a teammate deletes their login and email address. Their name stays next to the replies they wrote.
 
-## 19. FAQ
+## 20. FAQ
 
 **Will the bot make things up?**
 It is instructed to answer only from your knowledge, and to say so when it doesn't know. If handoff is on, it also offers a person. AI can still make mistakes, so test common questions in the preview and keep an eye on 👎 ratings and Knowledge gaps.
@@ -488,7 +553,7 @@ Yes. The Chat model and Embedding model are set separately.
 Turn off **Bot is active** in Behavior & look. The widget stops loading on all websites until you turn it back on.
 
 **Can teammates have their own logins?**
-Not yet. Team invites and roles are on the roadmap.
+Yes. Invite them on the **Team** page as an admin or an agent. See [section 14](#14-work-as-a-team).
 
 **Does the AI send anything to customers by itself from the Inbox?**
 No. **Suggest reply** and **Polish** only fill in the reply box. A teammate always reviews the draft and clicks **Send**.

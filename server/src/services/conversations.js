@@ -1,7 +1,8 @@
 // Conversation helpers shared by the widget (visitor) and dashboard (agent) APIs.
 import { Conversation } from '../models/Conversation.js';
 import { Message } from '../models/Message.js';
-import { emitToOrg, emitToVisitor } from '../sockets/index.js';
+import { emitToOrg, emitToUser, emitToVisitor } from '../sockets/index.js';
+import { conflict } from '../utils/httpError.js';
 import { generateInsightsInBackground } from './assist/insights.js';
 
 const PREVIEW_LENGTH = 140;
@@ -36,6 +37,7 @@ export function serializeMessage(m, { forVisitor = false } = {}) {
 
 export function serializeConversation(c) {
   const bot = c.bot && typeof c.bot === 'object' && c.bot.name ? c.bot : null;
+  const assignee = c.assignedTo?.name ? c.assignedTo : null;
   return {
     id: String(c._id),
     bot: bot ? { id: String(bot._id), name: bot.name, brandColor: bot.brandColor } : { id: String(c.bot) },
@@ -46,6 +48,7 @@ export function serializeConversation(c) {
     handoffReason: c.handoffReason || null,
     handedOffAt: c.handedOffAt || null,
     resolvedAt: c.resolvedAt || null,
+    assignedTo: assignee && { id: String(assignee._id), name: assignee.name },
     lastMessageAt: c.lastMessageAt,
     lastMessagePreview: c.lastMessagePreview || '',
     messageCount: c.messageCount || 0,
@@ -77,9 +80,13 @@ export function serializePendingAction(c) {
   return pending && { id: pending.id, name: pending.name, details: pending.details.map(({ label, value }) => ({ label, value })) };
 }
 
-async function loadForDashboard(conversationId) {
-  return Conversation.findById(conversationId).populate('bot', 'name brandColor').lean();
-}
+/** The linked records that serializeConversation shows: the bot and the assigned teammate. */
+export const DASHBOARD_LINKS = [
+  { path: 'bot', select: 'name brandColor' },
+  { path: 'assignedTo', select: 'name' },
+];
+
+export const loadForDashboard = (conversationId) => Conversation.findById(conversationId).populate(DASHBOARD_LINKS).lean();
 
 export async function emitConversationUpdate(conversationId) {
   const fresh = await loadForDashboard(conversationId);
@@ -126,20 +133,24 @@ const STATUS_NOTES = {
 export async function changeStatus(conversation, status, { agent, reason, note = true } = {}) {
   if (conversation.status === status) return conversation;
   const set = { status };
+  const unset = { pendingAction: 1 }; // a request to confirm belongs to the AI's part of the chat
   if (status === 'human') {
     set.handedOffAt = conversation.handedOffAt || new Date();
     if (reason) set.handoffReason = reason;
     if (agent) set.assignedTo = agent.id;
+    else set.humanRequestedAt = conversation.humanRequestedAt || new Date();
   }
   if (status === 'resolved') {
     set.resolvedAt = new Date();
     set.unreadCount = 0;
   }
-  if (status === 'ai') set.unreadCount = 0;
+  if (status === 'ai') {
+    set.unreadCount = 0;
+    unset.assignedTo = 1;
+  }
 
-  // A request to confirm belongs to the AI's part of the chat, so it ends when the status changes.
-  await Conversation.updateOne({ _id: conversation._id }, { $set: set, $unset: { pendingAction: 1 } });
-  Object.assign(conversation, set, { pendingAction: undefined });
+  await Conversation.updateOne({ _id: conversation._id }, { $set: set, $unset: unset });
+  Object.assign(conversation, Object.fromEntries(Object.keys(unset).map((key) => [key, undefined])), set);
 
   emitToVisitor(conversation._id, 'conversation:status', { status, agentName: agent?.name || null });
   if (note) await addMessage(conversation, { role: 'system', content: STATUS_NOTES[status]({ agentName: agent?.name }) });
@@ -149,4 +160,16 @@ export async function changeStatus(conversation, status, { agent, reason, note =
   // (Skipped when an agent takes over themselves — they are already reading the chat.)
   if (status === 'human' && !agent) generateInsightsInBackground(conversation._id);
   return conversation;
+}
+
+/** Gives a chat that needs a human to a teammate, or to nobody (member = null). */
+export async function assignConversation(conversation, member, assignedBy) {
+  const change = member ? { $set: { assignedTo: member._id } } : { $unset: { assignedTo: 1 } };
+  const { matchedCount } = await Conversation.updateOne({ _id: conversation._id, status: 'human' }, change);
+  if (!matchedCount) throw conflict('Take over this chat before you assign it.');
+  const fresh = await emitConversationUpdate(conversation._id);
+  if (member && String(member._id) !== String(assignedBy.id)) {
+    emitToUser(member._id, 'conversation:assigned', { conversation: serializeConversation(fresh), by: assignedBy.name });
+  }
+  return fresh;
 }

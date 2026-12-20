@@ -2,7 +2,8 @@ import { ArrowLeft, CircleCheck, Hand, Headset, Inbox as InboxIcon, RefreshCw, S
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useOutletContext, useParams } from 'react-router';
 import { useToast } from '../components/Toast.jsx';
-import { Alert, Badge, Button, cx, EmptyState, PageLoader, Spinner, Textarea } from '../components/ui.jsx';
+import { Alert, Badge, Button, cx, EmptyState, PageLoader, Select, Spinner, Textarea } from '../components/ui.jsx';
+import { useAuth } from '../context/AuthContext.jsx';
 import { api } from '../lib/api.js';
 import { formatDateTime, formatDuration, formatTime, plural, timeAgo, visitorLabel } from '../lib/format.js';
 import { renderMarkdown } from '../lib/markdown.js';
@@ -24,11 +25,28 @@ const SENTIMENT = {
 };
 const isUpset = (c) => c.insights && (c.insights.sentiment === 'negative' || c.insights.sentiment === 'frustrated');
 
+// query: which chats the server sends. matches: whether a chat that just changed belongs in the list.
 const FILTERS = [
-  { value: 'all', label: 'All', countKey: 'all' },
-  { value: 'human', label: 'Needs human', countKey: 'human' },
-  { value: 'ai', label: 'With AI', countKey: 'ai' },
-  { value: 'resolved', label: 'Resolved', countKey: 'resolved' },
+  { value: 'all', label: 'All', query: '', matches: () => true },
+  { value: 'human', label: 'Needs human', query: '?status=human', matches: (c) => c.status === 'human', empty: 'No chats are waiting for a human. Nice!' },
+  {
+    value: 'mine',
+    label: 'Mine',
+    teamOnly: true,
+    query: '?assigned=me',
+    matches: (c, userId) => c.status === 'human' && c.assignedTo?.id === userId,
+    empty: 'No open chats are assigned to you.',
+  },
+  {
+    value: 'unassigned',
+    label: 'Unassigned',
+    teamOnly: true,
+    query: '?assigned=nobody',
+    matches: (c) => c.status === 'human' && !c.assignedTo,
+    empty: 'Every chat that needs a human has someone on it.',
+  },
+  { value: 'ai', label: 'With AI', query: '?status=ai', matches: (c) => c.status === 'ai' },
+  { value: 'resolved', label: 'Resolved', query: '?status=resolved', matches: (c) => c.status === 'resolved' },
 ];
 
 // What the AI did through the business's API while writing a reply (AI actions).
@@ -178,13 +196,14 @@ function InsightsPanel({ conversation: c, canSummarize, onUpdated }) {
   );
 }
 
-function ConversationView({ id, onBack }) {
+function ConversationView({ id, members, onBack }) {
   const toast = useToast();
+  const { user } = useAuth();
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [reply, setReply] = useState('');
   const [sending, setSending] = useState(false);
-  const [changing, setChanging] = useState(null);
+  const [changing, setChanging] = useState(null); // the new status, or 'assignee', while it is saved
   const [assisting, setAssisting] = useState(null); // 'suggest' | 'polish' while the AI works
   const [undoDraft, setUndoDraft] = useState(null); // the draft before the last AI change
   const [basedOn, setBasedOn] = useState([]); // knowledge used by the suggested reply
@@ -261,10 +280,10 @@ function ConversationView({ id, onBack }) {
     }
   };
 
-  const changeStatus = async (status) => {
-    setChanging(status);
+  const change = async (what, path, options) => {
+    setChanging(what);
     try {
-      const { conversation } = await api(`/conversations/${id}`, { method: 'PATCH', body: { status } });
+      const { conversation } = await api(`/conversations/${id}${path}`, options);
       setData((d) => d && { ...d, conversation });
     } catch (err) {
       toast.error(err.message);
@@ -272,6 +291,8 @@ function ConversationView({ id, onBack }) {
       setChanging(null);
     }
   };
+  const changeStatus = (status) => change(status, '', { method: 'PATCH', body: { status } });
+  const assign = (userId) => change('assignee', '/assignee', { method: 'PUT', body: { userId: userId || null } });
 
   if (error) {
     return (
@@ -300,7 +321,17 @@ function ConversationView({ id, onBack }) {
             {details}
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {c.status === 'human' && members.length > 1 && (
+            <Select value={c.assignedTo?.id || ''} onChange={(e) => assign(e.target.value)} disabled={changing === 'assignee'} aria-label="Assigned to" className="h-8! w-40!">
+              <option value="">Unassigned</option>
+              {members.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.id === user.id ? `${m.name} (you)` : m.name}
+                </option>
+              ))}
+            </Select>
+          )}
           {c.status !== 'human' && (
             <Button size="sm" onClick={() => changeStatus('human')} loading={changing === 'human'}>
               <Hand className="size-4" aria-hidden="true" /> Take over
@@ -400,13 +431,18 @@ function ConversationView({ id, onBack }) {
 export default function InboxPage() {
   const { conversationId } = useParams();
   const navigate = useNavigate();
-  const { counts } = useOutletContext();
-  const [filter, setFilter] = useState('all');
+  const { user } = useAuth();
+  const { counts, team } = useOutletContext();
+  const members = team?.members || [];
+  const hasTeam = members.length > 1; // alone, there is nobody to share chats with
+  const filters = FILTERS.filter((f) => hasTeam || !f.teamOnly);
+  const [filterValue, setFilterValue] = useState('all');
+  const filter = filters.find((f) => f.value === filterValue) || filters[0];
   const [list, setList] = useState(null);
   const [error, setError] = useState('');
 
   const load = useCallback(() => {
-    api(`/conversations${filter === 'all' ? '' : `?status=${filter}`}`)
+    api(`/conversations${filter.query}`)
       .then((d) => {
         setList(d.conversations);
         setError('');
@@ -425,14 +461,15 @@ export default function InboxPage() {
       setList((items) => {
         if (!items) return items;
         const rest = items.filter((c) => c.id !== conversation.id);
-        if (filter !== 'all' && conversation.status !== filter) return rest;
+        if (!filter.matches(conversation, user.id)) return rest;
         return [conversation, ...rest].sort((a, b) => new Date(b.lastMessageAt) - new Date(a.lastMessageAt));
       });
     },
-    [filter],
+    [filter, user.id],
   );
   useSocketEvent('message:new', ({ conversation }) => upsert(conversation));
   useSocketEvent('conversation:updated', ({ conversation }) => upsert(conversation));
+  useSocketEvent('team:updated', load); // the chats of someone who was removed are unassigned again
 
   return (
     <div className="flex h-[calc(100dvh-3.5rem)] lg:h-dvh">
@@ -440,20 +477,20 @@ export default function InboxPage() {
         <div className="border-b border-slate-200 px-4 pt-4">
           <h1 className="text-lg font-semibold">Inbox</h1>
           <div className="mt-3 flex flex-wrap gap-1 pb-3" role="tablist" aria-label="Filter conversations">
-            {FILTERS.map((f) => (
+            {filters.map((f) => (
               <button
                 key={f.value}
                 type="button"
                 role="tab"
-                aria-selected={filter === f.value}
-                onClick={() => setFilter(f.value)}
+                aria-selected={filter === f}
+                onClick={() => setFilterValue(f.value)}
                 className={cx(
                   'flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-sm font-medium transition-colors',
-                  filter === f.value ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100',
+                  filter === f ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100',
                 )}
               >
                 {f.label}
-                {counts && <span className={cx('text-xs', filter === f.value ? 'text-slate-300' : 'text-slate-400')}>{counts[f.countKey]}</span>}
+                {counts && <span className={cx('text-xs', filter === f ? 'text-slate-300' : 'text-slate-400')}>{counts[f.value]}</span>}
               </button>
             ))}
           </div>
@@ -471,7 +508,7 @@ export default function InboxPage() {
             </div>
           )}
           {list?.length === 0 && (
-            <EmptyState icon={InboxIcon} title="Nothing here" description={filter === 'human' ? 'No chats are waiting for a human. Nice!' : 'Conversations from your widget appear here.'} />
+            <EmptyState icon={InboxIcon} title="Nothing here" description={filter.empty || 'Conversations from your widget appear here.'} />
           )}
           <ul className="divide-y divide-slate-100">
             {list?.map((c) => (
@@ -493,6 +530,12 @@ export default function InboxPage() {
                     <p className="truncate text-xs text-slate-500">{c.lastMessagePreview || 'No messages yet'}</p>
                     <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                       <Badge color={STATUS_BADGE[c.status].color}>{STATUS_BADGE[c.status].label}</Badge>
+                      {hasTeam && c.status === 'human' && (
+                        <span className="flex min-w-0 items-center gap-1 text-xs text-slate-500">
+                          <UserRound className="size-3 shrink-0" aria-hidden="true" />
+                          <span className="truncate">{!c.assignedTo ? 'Unassigned' : c.assignedTo.id === user.id ? 'You' : c.assignedTo.name}</span>
+                        </span>
+                      )}
                       {isUpset(c) && <Badge color={SENTIMENT[c.insights.sentiment].color}>{SENTIMENT[c.insights.sentiment].label}</Badge>}
                       {c.bot?.name && <span className="truncate text-xs text-slate-400">{c.bot.name}</span>}
                       {c.isPreview && <Badge>Preview</Badge>}
@@ -507,7 +550,7 @@ export default function InboxPage() {
 
       <section className={cx('min-w-0 flex-1 flex-col bg-slate-50 md:flex', conversationId ? 'flex' : 'hidden')} aria-label="Conversation">
         {conversationId ? (
-          <ConversationView key={conversationId} id={conversationId} onBack={() => navigate('/inbox')} />
+          <ConversationView key={conversationId} id={conversationId} members={members} onBack={() => navigate('/inbox')} />
         ) : (
           <div className="flex flex-1 items-center justify-center">
             <EmptyState icon={InboxIcon} title="Select a conversation" description="Pick a chat on the left to read the transcript, take over from the AI or reply." />

@@ -6,7 +6,7 @@ import { KnowledgeSource } from '../models/KnowledgeSource.js';
 import { Message } from '../models/Message.js';
 import { Organization } from '../models/Organization.js';
 import { getProviderCredentials, PROVIDERS } from '../services/ai/index.js';
-import { serializeConversation } from '../services/conversations.js';
+import { DASHBOARD_LINKS, serializeConversation } from '../services/conversations.js';
 import { toObjectId } from '../utils/lookup.js';
 
 const router = Router();
@@ -40,6 +40,8 @@ router.get('/overview', async (req, res) => {
           total: { $sum: 1 },
           handoffs: { $sum: wasHandedOff },
           resolved: { $sum: { $cond: [{ $eq: ['$status', 'resolved'] }, 1, 0] } },
+          // Empty (and left out of the average) until a teammate has replied to a chat that asked for a human.
+          avgTeamReplyMs: { $avg: { $subtract: ['$firstAgentReplyAt', '$humanRequestedAt'] } },
         },
       },
     ]),
@@ -73,7 +75,7 @@ router.get('/overview', async (req, res) => {
         },
       },
     ]),
-    Conversation.find({ org, ...botFilter }).sort({ lastMessageAt: -1 }).limit(6).populate('bot', 'name brandColor').lean(),
+    Conversation.find({ org, ...botFilter }).sort({ lastMessageAt: -1 }).limit(6).populate(DASHBOARD_LINKS).lean(),
     Organization.findById(org),
   ]);
 
@@ -112,6 +114,7 @@ router.get('/overview', async (req, res) => {
       inputTokens: msg.inputTokens || 0,
       outputTokens: msg.outputTokens || 0,
       avgLatencyMs: msg.avgLatencyMs ? Math.round(msg.avgLatencyMs) : null,
+      avgTeamReplyMs: conv.avgTeamReplyMs == null ? null : Math.round(conv.avgTeamReplyMs),
       feedbackUp: msg.feedbackUp || 0,
       feedbackDown: msg.feedbackDown || 0,
     },

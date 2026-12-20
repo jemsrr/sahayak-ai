@@ -9,7 +9,7 @@ const userSchema = new Schema(
     email: { type: String, required: true, unique: true, lowercase: true, trim: true },
     passwordHash: { type: String, required: true, select: false },
     role: { type: String, enum: ['owner', 'admin', 'agent'], default: 'owner' },
-    lastLoginAt: Date,
+    lastActiveAt: Date,
   },
   {
     timestamps: true,

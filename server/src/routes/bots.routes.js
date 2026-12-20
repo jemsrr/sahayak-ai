@@ -1,6 +1,5 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { requireRole } from '../middleware/auth.js';
 import { Bot } from '../models/Bot.js';
 import { BotAction } from '../models/BotAction.js';
 import { Chunk } from '../models/Chunk.js';
@@ -86,7 +85,7 @@ router.patch('/:botId', validateBody(botFields.partial()), async (req, res) => {
   res.json({ bot: serializeBot(bot) });
 });
 
-router.delete('/:botId', requireRole('owner', 'admin'), async (req, res) => {
+router.delete('/:botId', async (req, res) => {
   const bot = await findOrgBot(req.params.botId, req.user.org);
   await Promise.all([
     BotAction.deleteMany({ bot: bot._id }),

@@ -20,14 +20,16 @@ Businesses teach it with their own PDFs, docs, web pages and FAQs, then add it t
 - Several bots per workspace, each with its own knowledge, tone, custom instructions, welcome message, suggested questions and brand colour
 - Knowledge from **PDF, DOCX, TXT, Markdown, CSV, JSON, HTML** files, **web pages** and **typed FAQs**, with live indexing status
 - **AI provider settings in the UI:** pick the chat and embedding models, paste API keys (verified on save, encrypted at rest), load the live model list and test with one click
-- Analytics: conversations, AI resolution rate, handoffs, reply time, 👍/👎 ratings, token usage and a daily chart
+- **Team accounts:** invite people with a one-time link, as admins (who set things up) or agents (who answer chats). Role changes and removals take effect at once.
+- Analytics: conversations, AI resolution rate, handoffs, reply times of the AI and the team, 👍/👎 ratings, token usage and a daily chart
 - A live widget preview inside the dashboard, plus a demo website page
 - **Knowledge gaps:** the AI reads recent chats and lists the questions the bot couldn't answer, grouped into FAQ-style questions. If a teammate already answered one in the inbox, it drafts the answer. One click adds it to the knowledge base.
 - **AI actions:** connect your own API, and the bot can look things up or make changes during a chat. You choose the request, the details to ask for and the fields the AI may see, then test it in the dashboard. Two ready-made actions with a demo shop let you try it without an API.
 - **Suggest from knowledge:** the AI proposes the widget's quick-reply questions from the bot's documents
 
 **For support agents**
-- A realtime **inbox** (Socket.IO) with "Needs human", "With AI" and "Resolved" filters and unread counts
+- A realtime **inbox** (Socket.IO) with "Needs human", "Mine", "Unassigned", "With AI" and "Resolved" filters and unread counts
+- Assign a chat to a teammate, who is told at once. Answering an unassigned chat makes it yours.
 - Take over a chat, reply, hand it back to the AI or resolve it. See the sources and model behind every AI answer.
 - **AI summary and mood:** when a chat is handed over, the AI summarises what the customer wants, their mood and a suggested next step. Upset customers are flagged in the list.
 - **Reply copilot:** *Suggest reply* drafts an answer grounded in the knowledge base. *Polish* fixes grammar and tone of the agent's draft and matches the customer's language. Nothing is sent until the agent presses Send.
@@ -42,7 +44,8 @@ Businesses teach it with their own PDFs, docs, web pages and FAQs, then add it t
 - **Provider-agnostic LLM layer:** small `fetch`-based adapters for Gemini, OpenAI, Anthropic and Voyage, plus any OpenAI-compatible server. Covers streaming, multi-step tool calling, retries with `retry-after`, and plain-language error messages.
 - **Safe model switching:** every chunk stores an embedding signature. Changing the embedding model flags old knowledge as stale, and one click re-indexes it.
 - **Safe tool use:** the model picks an action and its inputs, and nothing else. Confirmations are one-time and enforced on the server, requests that change data are never retried, unclear results are reported as unclear, and every run is logged in the Inbox.
-- **Security:** multi-tenant isolation, bcrypt, JWT, AES-256-GCM key encryption, SSRF guards on URL imports and AI actions, per-bot domain allow-lists, rate limits and zod validation
+- **Sign-in:** 15-minute access tokens kept in memory, renewed with a rotating httpOnly cookie. Using an old copy of the cookie ends that session. Signing out or removing someone works at once, live connections included.
+- **Security:** multi-tenant isolation, roles checked on the server, bcrypt, AES-256-GCM key encryption, SSRF guards on URL imports and AI actions, per-bot domain allow-lists, rate limits and zod validation
 - **Embeddable widget:** one dependency-free script with Shadow DOM style isolation, floating or inline mode, and a polling fallback
 
 ## Tech stack
@@ -141,10 +144,10 @@ Chat and embeddings are configured separately. For example, you can run Claude f
 |---|---|---|
 | `PORT` | API port | `5000` |
 | `MONGODB_URI` | MongoDB connection string | `mongodb://127.0.0.1:27017/sahayak` |
-| `JWT_SECRET`, `JWT_EXPIRES_IN` | Dashboard login tokens | generated, `7d` |
+| `JWT_SECRET` | Signs dashboard logins and invite links. Changing it signs everyone out. | generated |
 | `ENCRYPTION_KEY` | 64 hex characters; encrypts saved AI keys. **Keep it stable**: changing it makes saved keys unreadable. | generated |
 | `PUBLIC_SERVER_URL` | Public URL of the API, used in the embed snippet | `http://localhost:5000` |
-| `CLIENT_URL` | Dashboard origin(s), comma-separated | `http://localhost:5173` |
+| `CLIENT_URL` | Dashboard origin(s), comma-separated. Signing in works only from these and from the API's own address. | `http://localhost:5173` in development, none in production |
 | `SERVE_CLIENT` | `true` to serve the built dashboard from the API | `false` |
 | `VECTOR_SEARCH` | `local` (cosine in Node) or `atlas` (Atlas Vector Search) | `local` |
 | `ALLOW_PRIVATE_AI_URLS` | Allow AI base URLs (such as a local Ollama) and AI actions on private networks | `true` in development, `false` in production |
@@ -158,8 +161,8 @@ The dashboard reads `VITE_API_URL` (see [client/.env.example](client/.env.exampl
 |---|---|
 | `npm run dev` | API (auto-restart on change) and dashboard (Vite) together |
 | `npm run setup` | Create `server/.env` with fresh secrets |
-| `npm test` | Unit tests (67): provider adapters, Gemini backup model, AI actions, private-address checks, citations, chunker, encryption, prompt building, HTML extraction, AI-assist prompts and output parsing |
-| `npm run test:e2e` | End-to-end suite: boots the API on a throwaway database with a mock LLM, runs 99 checks, then cleans up |
+| `npm test` | Unit tests (79): provider adapters, Gemini backup model, AI actions, private-address checks, sign-in tokens and roles, citations, chunker, encryption, prompt building, HTML extraction, AI-assist prompts and output parsing |
+| `npm run test:e2e` | End-to-end suite: boots the API on a throwaway database with a mock LLM, runs 153 checks, then cleans up |
 | `npm run build` | Production build of the dashboard (`client/dist`) |
 | `npm start` | Start the API in production mode |
 | `npm run mock-llm -w server` | Run the mock OpenAI-compatible LLM for key-free demos |
@@ -178,14 +181,14 @@ Keep the generated `ENCRYPTION_KEY`: if it changes, saved AI provider keys can't
 **Other hosts:**
 
 - **One service:** run `npm ci --include=dev && npm run build`, then `npm start` with `SERVE_CLIENT=true`, `NODE_ENV=production` and `PUBLIC_SERVER_URL`. If more than one proxy sits in front of the server, set `TRUST_PROXY_HOPS` to how many there are, so rate limits count each visitor separately. The dashboard, API and `widget.js` share one URL. This works on Railway, Fly.io or a VPS.
-- **Split:** deploy the API (Render or Railway) and the dashboard (Vercel or Netlify) separately. Set `VITE_API_URL` on the dashboard and `CLIENT_URL` and `PUBLIC_SERVER_URL` on the API.
+- **Split:** deploy the API (Render or Railway) and the dashboard (Vercel or Netlify) separately. Set `VITE_API_URL` on the dashboard and `CLIENT_URL` and `PUBLIC_SERVER_URL` on the API. Both need HTTPS, because the sign-in cookie then crosses from one website to the other.
 - **Database:** MongoDB Atlas. For large knowledge bases, set `VECTOR_SEARCH=atlas` and run `npm run atlas:index -w server` once.
 
 ## Project structure
 
 ```
 client/                 React dashboard
-  src/pages/            Overview, Bots, Bot detail (Knowledge · Knowledge gaps · Actions · Behavior & look · Preview & install), Inbox, AI providers
+  src/pages/            Overview, Bots, Bot detail (Knowledge · Knowledge gaps · Actions · Behavior & look · Preview & install), Inbox, Team, AI providers
   src/components/       UI kit, app layout, analytics chart
 server/
   public/widget.js      Embeddable chat widget (vanilla JS, no build step)
@@ -203,4 +206,4 @@ docs/PROJECT_PLAN.md    Product and technical plan
 
 ## Roadmap
 
-Next up: team invites and roles UI, httpOnly refresh tokens, a durable job queue (BullMQ), whole-site crawling, per-bot model overrides and usage quotas. After that come tickets, WhatsApp and email channels, and billing. Details are in [the project plan](docs/PROJECT_PLAN.md#4-scope-and-roadmap).
+Next up: a durable job queue (BullMQ), whole-site crawling, per-bot model overrides, usage quotas and password reset by email. After that come tickets, WhatsApp and email channels, and billing. Details are in [the project plan](docs/PROJECT_PLAN.md#4-scope-and-roadmap).

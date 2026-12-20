@@ -18,7 +18,10 @@ const conversationSchema = new Schema(
     handoffReason: String,
     handedOffAt: Date,
     resolvedAt: Date,
-    assignedTo: { type: Schema.Types.ObjectId, ref: 'User' },
+    assignedTo: { type: Schema.Types.ObjectId, ref: 'User' }, // the teammate who handles it; empty = nobody yet
+    // How long customers wait for a person: from the first time the AI or the visitor asked, to the first reply.
+    humanRequestedAt: Date,
+    firstAgentReplyAt: Date,
 
     lastMessageAt: { type: Date, default: Date.now },
     lastMessagePreview: String,
