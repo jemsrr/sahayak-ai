@@ -1,0 +1,25 @@
+# Render blueprint: one web service that serves the API, the widget and the dashboard.
+# In Render: New > Blueprint > pick this repository, then paste MONGODB_URI when asked.
+services:
+  - type: web
+    name: sahayak-ai
+    runtime: node
+    plan: free
+    # Vite and Tailwind are dev dependencies, and NODE_ENV=production would skip them.
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 24
+      - key: NODE_ENV
+        value: production
+      - key: SERVE_CLIENT
+        value: "true"
+      - key: MONGODB_URI
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      # Keep this value: changing it makes saved AI provider keys unreadable.
+      - key: ENCRYPTION_KEY
+        generateValue: true

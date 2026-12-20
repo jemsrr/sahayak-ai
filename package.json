@@ -1,0 +1,21 @@
+{
+  "name": "sahayak-ai",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Sahayak AI - multi-tenant AI customer support agent (MERN + RAG + pluggable LLM providers)",
+  "workspaces": [
+    "server",
+    "client"
+  ],
+  "scripts": {
+    "setup": "npm run setup -w server",
+    "dev": "concurrently -n server,client -c blue,magenta \"npm run dev -w server\" \"npm run dev -w client\"",
+    "build": "npm run build -w client",
+    "start": "npm start -w server",
+    "test": "npm test -w server",
+    "test:e2e": "npm run test:e2e -w server"
+  },
+  "devDependencies": {
+    "concurrently": "^10.0.7"
+  }
+}
