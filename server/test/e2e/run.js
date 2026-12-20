@@ -54,6 +54,7 @@ async function startApi(port) {
       ENCRYPTION_KEY: randomBytes(32).toString('hex'),
       ALLOW_PRIVATE_AI_URLS: 'true', // the mock LLM lives on 127.0.0.1
       VECTOR_SEARCH: 'local',
+      TRUST_PROXY_HOPS: '1', // lets the checks act as visitors from different addresses (X-Forwarded-For)
       // Hermetic run: ignore platform fallback keys that may sit in server/.env
       GEMINI_API_KEY: '',
       OPENAI_API_KEY: '',
@@ -332,6 +333,134 @@ async function runChecks({ apiPort, mockUrl }) {
       !again.some((g) => g.examples.some((e) => handled.includes(e) || /gift cards/i.test(e))),
     `answered/dismissed questions and preview chats are left out (${r.data.report?.analyzedQuestions} questions analysed, ${again.length} open gaps)`,
   );
+
+  section('AI actions');
+  r = await call(`/bots/${bot.id}/actions`);
+  ok(r.data.actions.length === 0, 'a new bot has no actions');
+  r = await call(`/bots/${bot.id}/actions/examples`, { method: 'POST' });
+  const [lookup, cancel] = r.data.actions;
+  ok(r.status === 201 && lookup.name === 'Check order status' && cancel.requireConfirmation === true, 'demo shop actions added');
+  r = await call(`/bots/${bot.id}/actions/examples`, { method: 'POST' });
+  ok(r.status === 400, 'the demo actions are added only once');
+
+  const base = { ...lookup, name: 'Custom lookup', headers: [{ name: 'X-Api-Key', value: 'super-secret-value' }], responseFields: ['status'] };
+  const invalid = [
+    [{ url: 'https://{{order_number}}.evil.test/' }, 'a detail in the website part of the URL'],
+    [{ url: 'https://api.test/{{missing}}' }, 'an unknown detail in the URL'],
+    [{ headers: [{ name: 'Host', value: 'x' }] }, 'a reserved header'],
+    [{ inputs: [...lookup.inputs, lookup.inputs[0]] }, 'a repeated detail'],
+  ];
+  for (const [change, label] of invalid) {
+    r = await call(`/bots/${bot.id}/actions`, { method: 'POST', body: { ...base, ...change } });
+    ok(r.status === 400, `rejects ${label} (${r.data.error})`);
+  }
+  r = await call(`/bots/${bot.id}/actions`, { method: 'POST', body: base });
+  const custom = r.data.actions.find((a) => a.name === 'Custom lookup');
+  ok(custom && !JSON.stringify(r.data).includes('super-secret-value'), `a secret header is never returned (${custom?.headers[0].masked})`);
+  const keepSecret = [{ name: 'X-Api-Key', value: '' }];
+  r = await call(`/bots/${bot.id}/actions/${custom.id}`, { method: 'PATCH', body: { name: 'Renamed lookup', headers: keepSecret } });
+  ok(r.data.actions.some((a) => a.name === 'Renamed lookup' && a.headers[0].masked === custom.headers[0].masked), 'editing keeps the saved secret');
+  r = await call(`/bots/${bot.id}/actions/${custom.id}`, { method: 'PATCH', body: { url: 'https://somewhere-else.test/{{order_number}}', headers: keepSecret } });
+  ok(r.status === 400 && /again/.test(r.data.error), 'pointing an action at another website requires the secret again');
+  r = await call(`/bots/${bot.id}/actions/test`, {
+    method: 'POST',
+    body: { ...base, id: custom.id, headers: keepSecret, values: { order_number: '1042', email: 'demo@example.com' } },
+  });
+  ok(r.data.state === 'ok' && r.data.result === '{"status":"shipped"}' && /Wireless earbuds/.test(r.data.raw), `Test shows what the AI sees: ${r.data.result}`);
+  r = await call(`/bots/${bot.id}/actions/${custom.id}`, { method: 'DELETE' });
+  ok(r.data.actions.length === 2, 'action deleted');
+
+  const ownerToken = token;
+  token = (await call('/auth/register', { method: 'POST', body: { name: 'Other', email: `other${Date.now()}@test.dev`, password: 'password123', orgName: 'Other' } })).data.token;
+  r = await call(`/bots/${bot.id}/actions`);
+  ok(r.status === 404, 'another workspace cannot see them');
+
+  // A fresh visitor chat. `ask` returns the events of one reply.
+  token = '';
+  r = await call(`/widget/bots/${bot.id}/conversations`, { method: 'POST', body: { visitorId: 'v_actions' } });
+  const shopper = { id: r.data.conversation.id, headers: { 'X-Conversation-Token': r.data.token, 'X-Forwarded-For': '203.0.113.1' } };
+  const post = async (urlPath, body) => {
+    const response = await call(`/widget/conversations/${shopper.id}${urlPath}`, { method: 'POST', body, headers: shopper.headers, raw: true });
+    if (!(response.headers.get('content-type') || '').includes('event-stream')) return { status: response.status, data: await response.json() };
+    const list = await readSSE(response);
+    return { status: response.status, events: list, end: list.at(-1).data, started: list.filter((e) => e.event === 'action').map((e) => e.data.name) };
+  };
+  const ask = (content) => post('/messages', { content });
+
+  r = await ask('Where is my order 1042?');
+  ok(r.started.length === 0 && /Email is missing/.test(r.end.message.content), 'a missing detail is asked for, nothing is sent');
+  r = await ask('Where is my order 1042? My email is demo@example.com');
+  ok(r.started[0] === 'Check order status' && /shipped/.test(r.end.message.content) && r.end.pendingAction === null, `the AI looked the order up: ${r.end.message.content.slice(0, 80)}`);
+  ok(!/total/.test(r.end.message.content) && !('actions' in r.end.message), 'fields that are not allowed and run details stay private');
+  r = await ask('Where is my order 1042? My email is stranger@example.com');
+  ok(/No order matches/.test(r.end.message.content), 'the shop API refuses the wrong email');
+
+  r = await ask('Please cancel order 1043, demo@example.com');
+  let pending = r.end.pendingAction;
+  ok(r.started.length === 0 && pending?.name === 'Cancel order' && pending.details[0].value === '1043', 'a change waits for the visitor to confirm');
+  ok(/waiting_for_confirmation/.test(r.end.message.content), 'the AI is told that nothing has happened yet');
+  r = await call(`/widget/conversations/${shopper.id}`, { headers: shopper.headers });
+  ok(r.data.pendingAction?.id === pending.id, 'the Confirm card survives a page reload');
+  r = await ask('yes, do it');
+  ok(r.started.length === 0 && r.end.pendingAction?.id === pending.id, 'saying "yes" in the chat does not run it');
+  r = await post('/action', { id: 'made-up', decision: 'confirm' });
+  ok(r.status === 409, 'a made-up confirmation is rejected');
+  r = await post('/action', { id: pending.id, decision: 'decline' });
+  ok(r.status === 200 && /Nothing was changed/.test(r.data.message.content), `declining changes nothing ("${r.data.message.content}")`);
+  r = await post('/action', { id: pending.id, decision: 'confirm' });
+  ok(r.status === 409, 'a declined request cannot be confirmed later');
+
+  pending = (await ask('Please cancel order 1043, demo@example.com')).end.pendingAction;
+  const clicks = await Promise.all([1, 2, 3].map(() => post('/action', { id: pending.id, decision: 'confirm' })));
+  const ran = clicks.filter((c) => c.events);
+  ok(ran.length === 1 && clicks.filter((c) => c.status === 409).length === 2, 'pressing Confirm three times at once runs it once');
+  ok(ran[0].started[0] === 'Cancel order' && /cancelled/.test(ran[0].end.message.content) && ran[0].end.pendingAction === null, `confirmed and done: ${ran[0].end.message.content.slice(0, 90)}`);
+  r = await ask('Where is my order 1043? demo@example.com');
+  ok(/cancelled/.test(r.end.message.content), 'the shop really cancelled the order');
+
+  shopper.headers['X-Forwarded-For'] = '203.0.113.2'; // a new address, so the limit of 20 messages a minute starts again
+  pending = (await ask('Please cancel order 1042, demo@example.com')).end.pendingAction;
+  r = await post('/action', { id: pending.id, decision: 'confirm' });
+  ok(/"status":"failed"/.test(r.end.message.content) && /already shipped/.test(r.end.message.content), 'a refused change is reported as not done');
+
+  pending = (await ask('Please cancel order 1044, demo@example.com and then break the AI')).end.pendingAction;
+  r = await post('/action', { id: pending.id, decision: 'confirm' });
+  ok(r.end.message.content === '❌ Cancel order: not done.', `the AI failed after a refused change, and the visitor still hears: "${r.end.message.content}"`);
+
+  r = await call(`/widget/bots/${bot.id}/conversations`, { method: 'POST', body: { visitorId: 'v_actions2' } }); // a new chat, so the mock works again
+  const failedChat = shopper.id;
+  Object.assign(shopper, { id: r.data.conversation.id, headers: { ...shopper.headers, 'X-Conversation-Token': r.data.token } });
+  pending = (await ask('Please cancel order 1042, demo@example.com')).end.pendingAction;
+  token = ownerToken;
+  await call(`/bots/${bot.id}/actions/${cancel.id}`, { method: 'PATCH', body: { description: 'Use when the customer wants to cancel. Edited.' } });
+  token = '';
+  r = await post('/action', { id: pending.id, decision: 'confirm' });
+  ok(r.status === 409 && /changed/.test(r.data.error), 'an action edited after asking does not run');
+
+  // The AI fails right after a change: the visitor must still hear that it was done.
+  token = ownerToken;
+  const alwaysWorks = `${API}/widget/bots/${bot.id}/conversations`; // any endpoint that accepts an empty POST
+  await call(`/bots/${bot.id}/actions/${cancel.id}`, { method: 'PATCH', body: { url: alwaysWorks, inputs: [], requireConfirmation: false } });
+  token = '';
+  r = await ask('cancel my order now and break the AI');
+  ok(r.events.at(-1).event === 'done' && r.end.message.content === '✅ Cancel order: done.', `the AI failed after a change, and the visitor still hears: "${r.end.message.content}"`);
+
+  token = ownerToken;
+  r = await call(`/conversations/${failedChat}`);
+  const runs = r.data.messages.flatMap((m) => m.actions || []);
+  ok(
+    runs.some((a) => a.state === 'ok' && a.confirmed && a.inputs[0].value === '1043') && runs.some((a) => a.state === 'asked') && runs.some((a) => a.state === 'failed'),
+    `the inbox shows every run (${runs.length} recorded)`,
+  );
+  ok(r.data.messages.some((m) => m.role === 'system' && m.content === 'Confirmed: Cancel order'), 'the transcript shows the confirmation');
+  r = await call(`/bots/${bot.id}/actions`);
+  ok(r.data.actions[0].stats.runs === 3 && r.data.actions[0].stats.problems === 1, `usage numbers: ${JSON.stringify(r.data.actions.map((a) => [a.stats.runs, a.stats.problems]))}`);
+  r = await call(`/bots/${bot.id}/actions/${lookup.id}`, { method: 'PATCH', body: { enabled: false } });
+  ok(r.data.actions[0].enabled === false, 'action turned off');
+  token = '';
+  r = await ask('Where is my order 1042? My email is demo@example.com');
+  ok(!r.started.includes('Check order status'), 'a turned-off action is not used');
+  token = ownerToken;
 
   return passed;
 }

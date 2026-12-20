@@ -5,15 +5,23 @@ import { z } from 'zod';
 import { env } from '../config/env.js';
 import { widgetCreateLimiter, widgetMessageLimiter } from '../middleware/rateLimits.js';
 import { Bot } from '../models/Bot.js';
+import { BotAction } from '../models/BotAction.js';
 import { Conversation } from '../models/Conversation.js';
 import { Message } from '../models/Message.js';
 import { Organization } from '../models/Organization.js';
 import { describeAIError } from '../services/ai/index.js';
 import { generateReply } from '../services/chat/agent.js';
-import { addMessage, changeStatus, emitConversationUpdate, serializeMessage } from '../services/conversations.js';
+import {
+  addMessage,
+  changeStatus,
+  emitConversationUpdate,
+  openPendingAction,
+  serializeMessage,
+  serializePendingAction,
+} from '../services/conversations.js';
 import { uniqueSources } from '../services/rag/retriever.js';
 import { randomToken, sha256 } from '../utils/crypto.js';
-import { badRequest, forbidden, notFound, unauthorized } from '../utils/httpError.js';
+import { badRequest, conflict, forbidden, notFound, unauthorized } from '../utils/httpError.js';
 import { validateBody } from '../utils/validate.js';
 
 const router = Router();
@@ -103,27 +111,22 @@ router.post(
 
 router.get('/conversations/:id', withConversation, async (req, res) => {
   const messages = await Message.find({ conversation: req.conversation._id }).sort({ createdAt: 1 }).limit(300).lean();
-  res.json({ conversation: { id: String(req.conversation._id), status: req.conversation.status }, messages: messages.map(forVisitor) });
+  res.json({
+    conversation: { id: String(req.conversation._id), status: req.conversation.status },
+    messages: messages.map(forVisitor),
+    pendingAction: serializePendingAction(req.conversation),
+  });
 });
 
-// Visitor sends a message. In AI mode the reply is streamed back as Server-Sent Events:
-//   event: message {message}   — the stored visitor message
-//   event: token   {text}      — reply text as it is generated
-//   event: done    {message, status}
-//   event: error   {message, detail?}
-router.post('/conversations/:id/messages', widgetMessageLimiter, withConversation, async (req, res) => {
-  const content = String(req.body?.content ?? '').trim().slice(0, 2000);
-  if (!content) throw badRequest('Message cannot be empty.');
-  const { bot, conversation } = req;
-
-  if (conversation.status === 'resolved') await changeStatus(conversation, 'ai', { note: false }); // visitor came back
-  const { message: visitorMessage } = await addMessage(conversation, { role: 'visitor', content });
-
-  if (conversation.status === 'human') {
-    // A teammate is handling this chat — they'll answer via the inbox.
-    return res.json({ message: forVisitor(visitorMessage), status: 'human' });
-  }
-
+/**
+ * Writes the AI's reply to the response as Server-Sent Events:
+ *   event: message {message}   — the stored visitor message or system note that started this reply
+ *   event: action  {name}      — the AI started an action, e.g. "Check order status"
+ *   event: token   {text}      — reply text as it is generated
+ *   event: done    {message, status, pendingAction}   — pendingAction: show Confirm buttons for it
+ *   event: error   {message, detail?}
+ */
+async function streamReply({ bot, conversation, res, startedBy, confirmed = null }) {
   res.writeHead(200, {
     'Content-Type': 'text/event-stream; charset=utf-8',
     'Cache-Control': 'no-cache, no-transform',
@@ -133,23 +136,41 @@ router.post('/conversations/:id/messages', widgetMessageLimiter, withConversatio
   const send = (event, data) => {
     if (!res.writableEnded && !res.destroyed) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   };
-  send('message', { message: forVisitor(visitorMessage) });
+  send('message', { message: forVisitor(startedBy) });
 
   try {
-    const [org, recent] = await Promise.all([
+    const [org, recent, actions] = await Promise.all([
       Organization.findById(bot.org),
       Message.find({ conversation: conversation._id }).sort({ createdAt: -1 }).limit(30).lean(),
+      BotAction.find({ bot: bot._id, enabled: true }).sort({ createdAt: 1 }).lean(),
     ]);
-    const reply = await generateReply({ org, bot, history: recent.reverse(), onText: (text) => send('token', { text }) });
+    const reply = await generateReply({
+      org,
+      bot,
+      history: recent.reverse(),
+      actions,
+      pending: openPendingAction(conversation),
+      confirmed,
+      onText: (text) => send('token', { text }),
+      onAction: (name) => send('action', { name }),
+    });
     const { message: aiMessage } = await addMessage(conversation, {
       role: 'ai',
       content: reply.text,
       sources: uniqueSources(reply.contexts),
       usage: reply.usage,
+      ...(reply.actionRuns.length && { actions: reply.actionRuns }),
       ...(reply.retrievalError && { errorDetail: `Knowledge search failed: ${describeAIError(reply.retrievalError)}` }),
     });
+    if (reply.ask) {
+      const { action, values, details } = reply.ask;
+      const pendingAction = { id: randomToken(12), actionId: action._id, name: action.name, values, details, createdAt: new Date() };
+      // If a teammate took the chat over in the meantime, there is nothing left to confirm.
+      const saved = await Conversation.updateOne({ _id: conversation._id, status: 'ai' }, { $set: { pendingAction } });
+      conversation.pendingAction = saved.modifiedCount ? pendingAction : undefined;
+    }
     if (reply.handoff) await changeStatus(conversation, 'human', { reason: reply.handoff.reason });
-    send('done', { message: forVisitor(aiMessage), status: conversation.status });
+    send('done', { message: forVisitor(aiMessage), status: conversation.status, pendingAction: serializePendingAction(conversation) });
   } catch (err) {
     console.warn('[widget] reply failed:', err.message);
     const detail = describeAIError(err);
@@ -158,6 +179,7 @@ router.post('/conversations/:id/messages', widgetMessageLimiter, withConversatio
       content: "Sorry — I'm having trouble answering right now. Please try again in a moment.",
       isError: true,
       errorDetail: detail,
+      ...(err.actionRuns?.length && { actions: err.actionRuns }),
     }).catch(() => ({ message: null }));
     send('error', {
       message: errorMessage ? forVisitor(errorMessage) : null,
@@ -165,7 +187,52 @@ router.post('/conversations/:id/messages', widgetMessageLimiter, withConversatio
     });
   }
   res.end();
+}
+
+// Visitor sends a message. In AI mode the reply is streamed back (see streamReply).
+router.post('/conversations/:id/messages', widgetMessageLimiter, withConversation, async (req, res) => {
+  const content = String(req.body?.content ?? '').trim().slice(0, 2000);
+  if (!content) throw badRequest('Message cannot be empty.');
+  const { bot, conversation } = req;
+
+  if (conversation.status === 'resolved') await changeStatus(conversation, 'ai', { note: false }); // visitor came back
+  const { message } = await addMessage(conversation, { role: 'visitor', content });
+
+  if (conversation.status === 'human') {
+    // A teammate is handling this chat — they'll answer via the inbox.
+    return res.json({ message: forVisitor(message), status: 'human' });
+  }
+  await streamReply({ bot, conversation, res, startedBy: message });
 });
+
+// Visitor presses Confirm or "No, thanks" for an action the AI asked about. This button is the only
+// way such an action can run: nothing the AI writes can trigger it.
+router.post(
+  '/conversations/:id/action',
+  widgetMessageLimiter,
+  withConversation,
+  validateBody(z.object({ id: z.string().max(64), decision: z.enum(['confirm', 'decline']) })),
+  async (req, res) => {
+    const { bot, conversation } = req;
+    const { id, decision } = req.body;
+    // Taking it out of the database in one step means a double click can't run it twice.
+    const before = await Conversation.findOneAndUpdate({ _id: conversation._id, 'pendingAction.id': id }, { $unset: { pendingAction: 1 } }).lean();
+    conversation.pendingAction = undefined;
+    const pending = before && openPendingAction(before);
+    if (!pending) throw conflict('This request is no longer open. Please ask again.');
+
+    if (decision === 'decline') {
+      const { message } = await addMessage(conversation, { role: 'system', content: `Not done: ${pending.name}. Nothing was changed.` });
+      return res.json({ message: forVisitor(message), status: conversation.status });
+    }
+
+    const action = await BotAction.findOne({ _id: pending.actionId, bot: bot._id, enabled: true }).lean();
+    // Run exactly what the visitor agreed to, or nothing.
+    if (!action || action.updatedAt > pending.createdAt) throw conflict('This option has changed. Please ask again.');
+    const { message } = await addMessage(conversation, { role: 'system', content: `Confirmed: ${pending.name}` });
+    await streamReply({ bot, conversation, res, startedBy: message, confirmed: { action, values: pending.values || {} } });
+  },
+);
 
 router.post('/conversations/:id/handoff', withConversation, async (req, res) => {
   if (!req.bot.handoffEnabled) throw badRequest('Live agents are not available for this chat.');

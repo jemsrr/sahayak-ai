@@ -1,11 +1,10 @@
 // Turns uploaded files and web pages into plain text for the knowledge base.
-import dns from 'node:dns/promises';
-import net from 'node:net';
 import path from 'node:path';
 import * as cheerio from 'cheerio';
 import mammoth from 'mammoth';
 import { PDFParse } from 'pdf-parse';
 import { badRequest } from '../../utils/httpError.js';
+import { assertPublicHost } from '../../utils/network.js';
 import { cleanText } from './chunker.js';
 
 const MAX_TEXT_CHARS = 2_000_000;
@@ -58,42 +57,6 @@ export async function extractFromFile(file) {
 }
 
 // --- URL import (with SSRF protection: never fetch private / internal addresses) ---
-
-function isPrivateAddress(ip) {
-  if (net.isIPv4(ip)) {
-    const [a, b] = ip.split('.').map(Number);
-    return (
-      a === 0 || a === 10 || a === 127 || a >= 224 ||
-      (a === 100 && b >= 64 && b <= 127) ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168)
-    );
-  }
-  const v6 = ip.toLowerCase();
-  if (v6 === '::' || v6 === '::1') return true;
-  if (v6.startsWith('::ffff:')) return isPrivateAddress(v6.slice(7));
-  return v6.startsWith('fc') || v6.startsWith('fd') || v6.startsWith('fe80');
-}
-
-export async function assertPublicHost(hostname) {
-  const host = hostname.replace(/^\[|\]$/g, '').toLowerCase();
-  if (host === 'localhost' || /\.(localhost|local|internal)$/.test(host)) {
-    throw badRequest('Local and internal addresses cannot be imported.');
-  }
-  let addresses;
-  if (net.isIP(host)) addresses = [{ address: host }];
-  else {
-    try {
-      addresses = await dns.lookup(host, { all: true });
-    } catch {
-      throw badRequest(`Could not find the website "${host}".`);
-    }
-  }
-  if (addresses.some(({ address }) => isPrivateAddress(address))) {
-    throw badRequest('That URL points to a private network address and cannot be imported.');
-  }
-}
 
 export async function extractFromUrl(rawUrl) {
   let url;

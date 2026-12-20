@@ -25,6 +25,22 @@ const conversationSchema = new Schema(
     messageCount: { type: Number, default: 0 },
     unreadCount: { type: Number, default: 0 }, // visitor messages an agent hasn't opened yet
 
+    // An action the AI wants to run, waiting for the visitor to press Confirm (services/actions).
+    pendingAction: {
+      type: new Schema(
+        {
+          id: String, // one-time id: pressing Confirm twice runs the action once
+          actionId: Schema.Types.ObjectId,
+          name: String,
+          values: Schema.Types.Mixed,
+          details: [new Schema({ label: String, value: String }, { _id: false })],
+          createdAt: Date,
+        },
+        { _id: false },
+      ),
+      default: undefined,
+    },
+
     isPreview: { type: Boolean, default: false }, // started from the dashboard preview (excluded from analytics)
     meta: {
       pageUrl: String,

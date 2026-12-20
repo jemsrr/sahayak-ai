@@ -8,7 +8,7 @@
   if (window.SahayakWidget) return;
 
   const currentScript = document.currentScript;
-  const VERSION = '1.0.0';
+  const VERSION = '1.1.0';
 
   const svg = (body, size = 20) =>
     `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
@@ -81,6 +81,15 @@
     .typing { display: inline-flex; gap: 4px; padding: 13px 15px; }
     .typing i { width: 7px; height: 7px; border-radius: 50%; background: #94a3b8; animation: sw-blink 1.2s infinite ease-in-out; }
     .typing i:nth-child(2) { animation-delay: .15s; } .typing i:nth-child(3) { animation-delay: .3s; }
+    .activity { font-style: italic; }
+    .confirm { display: none; margin: 0 14px 12px; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--brand) 45%, white); border-radius: 14px; background: #fff; }
+    .confirm strong { display: block; overflow-wrap: anywhere; }
+    .confirm dl { margin: 6px 0 0; display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; font-size: 13px; }
+    .confirm dt { color: #64748b; } .confirm dd { margin: 0; overflow-wrap: anywhere; }
+    .confirm .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .confirm button { border-radius: 10px; padding: 8px 14px; font: inherit; font-weight: 600; cursor: pointer; border: 1px solid #cbd5e1; background: #fff; color: #334155; }
+    .confirm button.yes { border-color: var(--brand); background: var(--brand); color: var(--brand-contrast); }
+    .confirm-area { background: #f8fafc; flex-shrink: 0; }
     .suggestions { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 14px 12px; background: #f8fafc; }
     .suggestions:empty { display: none; }
     .chip { border: 1px solid color-mix(in srgb, var(--brand) 60%, white); color: var(--brand); background: #fff; border-radius: 999px;
@@ -244,6 +253,7 @@
       socket: null,
       pollTimer: null,
       contactSaved: false,
+      pendingAction: null, // what the AI wants to do once the visitor confirms
       destroyed: false,
     };
 
@@ -268,6 +278,7 @@
             ${opts.mode === 'floating' ? `<button class="icon-btn close-btn" type="button" aria-label="Close chat">${ICONS.close}</button>` : ''}
           </header>
           <div class="messages" role="log" aria-live="polite"></div>
+          <div class="confirm-area"><div class="confirm" role="group" aria-label="Please confirm"></div></div>
           <div class="suggestions"></div>
           <form class="contact"><span>Leave your email so we can follow up if you have to go:</span>
             <div><input type="email" required placeholder="you@example.com" aria-label="Email" /><button type="submit">Save</button></div>
@@ -288,6 +299,7 @@
       status: $('.status'),
       avatar: $('.avatar'),
       messages: $('.messages'),
+      confirm: $('.confirm'),
       suggestions: $('.suggestions'),
       contact: $('.contact'),
       contactInput: $('.contact input'),
@@ -364,6 +376,13 @@
         detail.className = 'detail';
         detail.textContent = m.detail;
         row.appendChild(detail);
+      }
+
+      if (m.pending && m.activity) {
+        const activity = document.createElement('div');
+        activity.className = 'meta activity';
+        activity.textContent = `${m.activity}…`;
+        row.appendChild(activity);
       }
 
       const meta = document.createElement('div');
@@ -444,9 +463,38 @@
       }
     }
 
+    /** Shows (or hides, with null) the card that asks the visitor to confirm something. */
+    function setPendingAction(pending) {
+      state.pendingAction = pending || null;
+      el.confirm.style.display = pending ? 'block' : 'none';
+      el.confirm.replaceChildren();
+      if (!pending) return;
+      const add = (parent, tag, text, className = '') => {
+        const node = document.createElement(tag);
+        node.textContent = text;
+        node.className = className;
+        parent.appendChild(node);
+        return node;
+      };
+      add(el.confirm, 'strong', pending.name);
+      const details = add(el.confirm, 'dl', '');
+      for (const { label, value } of pending.details || []) {
+        add(details, 'dt', label);
+        add(details, 'dd', value);
+      }
+      const buttons = add(el.confirm, 'div', '', 'buttons');
+      for (const [text, decision, className] of [['Confirm', 'confirm', 'yes'], ['No, thanks', 'decline', '']]) {
+        const button = add(buttons, 'button', text, className);
+        button.type = 'button';
+        button.addEventListener('click', () => decide(decision));
+      }
+      scrollToBottom();
+    }
+
     function setStatus(status) {
       if (!status) return;
       state.status = status;
+      if (status !== 'ai') setPendingAction(null);
       el.status.textContent =
         status === 'human' ? 'You are chatting with our team' : status === 'resolved' ? 'Conversation resolved' : 'AI assistant · replies instantly';
       el.humanBtn.hidden = !(state.config?.handoffEnabled && status !== 'human');
@@ -500,6 +548,7 @@
       if (state.config?.welcomeMessage) upsertMessage({ id: 'welcome', role: 'ai', content: state.config.welcomeMessage, local: true });
       renderSuggestions();
       setStatus('ai');
+      setPendingAction(null);
     }
 
     function clearSession() {
@@ -519,6 +568,7 @@
         renderAll();
         renderSuggestions();
         setStatus(data.conversation.status);
+        setPendingAction(data.pendingAction);
         connectRealtime();
         return true;
       } catch {
@@ -545,6 +595,7 @@
       if (!state.session) return;
       const data = await api(`/conversations/${state.session.conversationId}`);
       setStatus(data.conversation.status);
+      if (!state.busy && data.pendingAction?.id !== state.pendingAction?.id) setPendingAction(data.pendingAction);
       for (const m of data.messages) {
         if (!state.messages.some((x) => x.id === m.id)) {
           upsertMessage(m);
@@ -582,6 +633,58 @@
     }
 
     // ----- actions -----
+    /** Shows an AI reply while it streams in. Returns false if the connection broke before the end. */
+    async function showReply(res, tempId) {
+      const pendingId = `pending-${Date.now()}`;
+      let content = '';
+      let finished = false;
+      const update = (fields) => {
+        const message = state.messages.find((m) => m.id === pendingId);
+        if (message) Object.assign(message, fields);
+        return message && findNode(pendingId);
+      };
+      try {
+        await readSSE(res, (event, data) => {
+          if (event === 'message') {
+            if (tempId) swapMessage(tempId, data.message);
+            else upsertMessage(data.message);
+            upsertMessage({ id: pendingId, role: 'ai', content: '', pending: true });
+          } else if (event === 'action') {
+            if (update({ activity: data.name })) upsertMessage({ id: pendingId });
+          } else if (event === 'token') {
+            content += data.text;
+            const node = update({ content, activity: '' });
+            const bubble = node?.querySelector('.bubble');
+            if (bubble) {
+              node.querySelector('.activity')?.remove();
+              bubble.className = 'bubble';
+              bubble.removeAttribute('aria-label');
+              bubble.innerHTML = renderMarkdown(content);
+            }
+            scrollToBottom();
+          } else if (event === 'done') {
+            finished = true;
+            swapMessage(pendingId, data.message);
+            setStatus(data.status);
+            setPendingAction(data.pendingAction);
+          } else if (event === 'error') {
+            finished = true;
+            const fallback = { id: `err-${Date.now()}`, role: 'ai', content: 'Sorry, something went wrong. Please try again.' };
+            swapMessage(pendingId, { ...(data.message || fallback), isError: true, detail: data.detail });
+          }
+        });
+      } finally {
+        if (!finished) {
+          if (content) swapMessage(pendingId, { id: `local-${Date.now()}`, role: 'ai', content, local: true });
+          else removeMessage(pendingId);
+        }
+      }
+      return finished;
+    }
+
+    const isStream = (res) => (res.headers.get('content-type') || '').includes('text/event-stream');
+    const showProblem = (text) => upsertMessage({ id: `err-${Date.now()}`, role: 'system', content: text });
+
     async function sendMessage(rawText) {
       const text = String(rawText || '').trim();
       if (!text || state.busy) return;
@@ -592,54 +695,46 @@
 
       const tempId = `tmp-${Date.now()}`;
       upsertMessage({ id: tempId, role: 'visitor', content: text });
-      const pendingId = `pending-${Date.now()}`;
 
       try {
         await ensureConversation();
         const res = await api(`/conversations/${state.session.conversationId}/messages`, { method: 'POST', body: { content: text }, raw: true });
-        if ((res.headers.get('content-type') || '').includes('text/event-stream')) {
-          upsertMessage({ id: pendingId, role: 'ai', content: '', pending: true });
-          let content = '';
-          let finished = false;
-          await readSSE(res, (event, data) => {
-            if (event === 'message') swapMessage(tempId, data.message);
-            else if (event === 'token') {
-              content += data.text;
-              const idx = state.messages.findIndex((m) => m.id === pendingId);
-              if (idx >= 0) {
-                state.messages[idx].content = content;
-                const node = findNode(pendingId);
-                const bubble = node?.querySelector('.bubble');
-                if (bubble) {
-                  bubble.className = 'bubble';
-                  bubble.removeAttribute('aria-label');
-                  bubble.innerHTML = renderMarkdown(content);
-                }
-                scrollToBottom();
-              }
-            } else if (event === 'done') {
-              finished = true;
-              swapMessage(pendingId, data.message);
-              setStatus(data.status);
-            } else if (event === 'error') {
-              finished = true;
-              const fallback = { id: `err-${Date.now()}`, role: 'ai', content: 'Sorry, something went wrong. Please try again.' };
-              swapMessage(pendingId, { ...(data.message || fallback), isError: true, detail: data.detail });
-            }
-          });
-          if (!finished) {
-            if (content) swapMessage(pendingId, { id: `local-${Date.now()}`, role: 'ai', content, local: true });
-            else removeMessage(pendingId);
-          }
-        } else {
+        if (isStream(res)) await showReply(res, tempId);
+        else {
           const data = await res.json();
           swapMessage(tempId, data.message);
           setStatus(data.status);
         }
       } catch (err) {
-        removeMessage(pendingId);
         if (err.status === 401) clearSession();
-        upsertMessage({ id: `err-${Date.now()}`, role: 'system', content: err.message || 'Message failed to send. Please try again.' });
+        showProblem(err.message || 'Message failed to send. Please try again.');
+      } finally {
+        state.busy = false;
+        updateComposer();
+        if (state.open) el.input.focus();
+      }
+    }
+
+    /** The visitor pressed Confirm or "No, thanks" on the card. */
+    async function decide(decision) {
+      const pending = state.pendingAction;
+      if (!pending || state.busy) return;
+      state.busy = true;
+      updateComposer();
+      setPendingAction(null);
+      try {
+        const res = await api(`/conversations/${state.session.conversationId}/action`, { method: 'POST', body: { id: pending.id, decision }, raw: true });
+        if (isStream(res)) {
+          if (!(await showReply(res))) showProblem('The connection was lost. Reload the page to see the result.');
+        } else {
+          const data = await res.json();
+          upsertMessage(data.message);
+          setStatus(data.status);
+        }
+      } catch (err) {
+        // 409 = already handled or expired. Otherwise offer the choice again: the server runs it only once.
+        if (err.status !== 409 && err.status !== 401) setPendingAction(pending);
+        showProblem(err.message || 'That did not work. Please try again.');
       } finally {
         state.busy = false;
         updateComposer();

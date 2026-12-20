@@ -9,10 +9,12 @@ import { env } from './config/env.js';
 import { requireAuth } from './middleware/auth.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { apiLimiter } from './middleware/rateLimits.js';
+import actionRoutes from './routes/actions.routes.js';
 import analyticsRoutes from './routes/analytics.routes.js';
 import authRoutes from './routes/auth.routes.js';
 import botRoutes from './routes/bots.routes.js';
 import conversationRoutes from './routes/conversations.routes.js';
+import demoStoreRoutes from './routes/demoStore.routes.js';
 import insightsRoutes from './routes/insights.routes.js';
 import knowledgeRoutes from './routes/knowledge.routes.js';
 import settingsRoutes from './routes/settings.routes.js';
@@ -47,10 +49,12 @@ export function createApp() {
 
   app.use('/api/auth', authRoutes);
   app.use('/api/widget', widgetRoutes);
+  app.use('/api/demo-store', apiLimiter, demoStoreRoutes);
   app.use('/api', apiLimiter, requireAuth);
   app.use('/api/settings', settingsRoutes);
   app.use('/api/bots/:botId/knowledge', knowledgeRoutes);
   app.use('/api/bots/:botId/insights', insightsRoutes);
+  app.use('/api/bots/:botId/actions', actionRoutes);
   app.use('/api/bots', botRoutes);
   app.use('/api/conversations', conversationRoutes);
   app.use('/api/analytics', analyticsRoutes);

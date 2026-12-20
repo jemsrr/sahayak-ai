@@ -12,6 +12,24 @@ const sourceRefSchema = new Schema(
   { _id: false },
 );
 
+// What the AI did (or asked to do) through the business's own API while writing this reply. Dashboard only.
+const actionRunSchema = new Schema(
+  {
+    actionId: Schema.Types.ObjectId,
+    name: String,
+    method: String,
+    // asked = waiting for the visitor's Confirm · unknown = sent, but no usable answer came back
+    state: { type: String, enum: ['asked', 'ok', 'failed', 'unknown'] },
+    confirmed: Boolean, // the visitor pressed Confirm
+    inputs: { type: [new Schema({ label: String, value: String }, { _id: false })], default: undefined },
+    result: String, // what the AI was told
+    error: String,
+    httpStatus: Number,
+    durationMs: Number,
+  },
+  { _id: false },
+);
+
 const messageSchema = new Schema(
   {
     org: { type: Schema.Types.ObjectId, required: true },
@@ -21,6 +39,7 @@ const messageSchema = new Schema(
     role: { type: String, enum: ['visitor', 'ai', 'agent', 'system'], required: true },
     content: { type: String, required: true, maxlength: 20_000 },
     sources: { type: [sourceRefSchema], default: undefined },
+    actions: { type: [actionRunSchema], default: undefined },
     agent: {
       id: Schema.Types.ObjectId,
       name: String,

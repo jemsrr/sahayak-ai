@@ -1,8 +1,9 @@
-import { ArrowLeft, BookOpen, Code, ExternalLink, SearchCheck, SlidersHorizontal } from 'lucide-react';
+import { ArrowLeft, BookOpen, Code, ExternalLink, SearchCheck, SlidersHorizontal, Zap } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { Alert, Badge, PageHeader, PageLoader, Tabs } from '../components/ui.jsx';
 import { api, API_URL } from '../lib/api.js';
+import ActionsTab from './bot/ActionsTab.jsx';
 import GapsTab from './bot/GapsTab.jsx';
 import InstallTab from './bot/InstallTab.jsx';
 import KnowledgeTab from './bot/KnowledgeTab.jsx';
@@ -12,6 +13,7 @@ import { BotAvatar } from './BotsPage.jsx';
 const TABS = [
   { value: 'knowledge', label: 'Knowledge', icon: BookOpen },
   { value: 'gaps', label: 'Knowledge gaps', icon: SearchCheck },
+  { value: 'actions', label: 'Actions', icon: Zap },
   { value: 'settings', label: 'Behavior & look', icon: SlidersHorizontal },
   { value: 'install', label: 'Preview & install', icon: Code },
 ];
@@ -63,6 +65,7 @@ export default function BotDetailPage() {
 
       {tab === 'knowledge' && <KnowledgeTab bot={bot} />}
       {tab === 'gaps' && <GapsTab bot={bot} />}
+      {tab === 'actions' && <ActionsTab bot={bot} />}
       {tab === 'settings' && <SettingsTab bot={bot} onSaved={setBot} />}
       {tab === 'install' && <InstallTab bot={bot} />}
     </>

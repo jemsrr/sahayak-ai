@@ -16,10 +16,10 @@ import {
   PROVIDER_IDS,
   PROVIDERS,
 } from '../services/ai/index.js';
-import { assertPublicHost } from '../services/rag/extract.js';
 import { reindexSources } from '../services/rag/ingest.js';
 import { encryptSecret, maskSecret } from '../utils/crypto.js';
 import { badRequest, notFound } from '../utils/httpError.js';
+import { assertPublicHost } from '../utils/network.js';
 import { validateBody } from '../utils/validate.js';
 import { publicOrg } from './auth.routes.js';
 
@@ -83,7 +83,7 @@ router.put(
     if (req.body.apiKey) next.apiKey = encryptSecret(req.body.apiKey);
     if (req.body.baseUrl !== undefined) {
       if (req.body.baseUrl && !/^https?:\/\//i.test(req.body.baseUrl)) throw badRequest('Base URL must start with http:// or https://');
-      if (req.body.baseUrl && !env.allowPrivateAiUrls) await assertPublicHost(new URL(req.body.baseUrl).hostname);
+      if (req.body.baseUrl && !env.allowPrivateUrls) await assertPublicHost(new URL(req.body.baseUrl).hostname);
       next.baseUrl = req.body.baseUrl.replace(/\/+$/, '');
     }
     if (meta.needsKey && !next.apiKey) throw badRequest('Enter an API key.');

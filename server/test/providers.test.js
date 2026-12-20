@@ -27,7 +27,7 @@ describe('Gemini adapter', () => {
       model: 'models/gemini-flash-latest',
       system: 'Be nice',
       messages: [{ role: 'user', content: 'Hi' }],
-      tools: [TOOL],
+      tools: [TOOL, { name: 'store_hours', description: 'Opening hours', parameters: { type: 'object', properties: {} } }],
       temperature: 0.4,
       onText: (t) => deltas.push(t),
     });
@@ -39,6 +39,7 @@ describe('Gemini adapter', () => {
     assert.equal(calls[0].init.headers['x-goog-api-key'], 'test-key');
     assert.deepEqual(calls[0].body.systemInstruction, { parts: [{ text: 'Be nice' }] });
     assert.equal(calls[0].body.tools[0].functionDeclarations[0].parameters.type, 'OBJECT');
+    assert.deepEqual(calls[0].body.tools[0].functionDeclarations[1], { name: 'store_hours', description: 'Opening hours' });
     assert.equal(calls[0].body.generationConfig.temperature, 0.4);
     assert.equal(calls[0].body.generationConfig.maxOutputTokens, undefined, 'max tokens omitted when not set');
   });
@@ -61,10 +62,28 @@ describe('Gemini adapter', () => {
       { role: 'user', content: 'human please' },
       { role: 'assistant', content: '', toolCalls: result.toolCalls, raw: result.raw },
       { role: 'tool', toolCallId: result.toolCalls[0].id, name: 'handoff_to_human', content: '{"status":"ok"}' },
-    ]);
+    ], 'gemini-x');
     assert.equal(contents.length, 3);
     assert.equal(contents[1].parts[0].thoughtSignature, 'sig-123');
     assert.deepEqual(contents[2], { role: 'user', parts: [{ functionResponse: { name: 'handoff_to_human', response: { result: '{"status":"ok"}' } } }] });
+  });
+
+  it('passes tool calls on as text when another model continues the reply', () => {
+    const turn = (model, order) => [
+      {
+        role: 'assistant',
+        content: '',
+        toolCalls: [{ id: 'gen_0', name: 'check_order', args: { order } }],
+        raw: { provider: 'gemini', model, content: { role: 'model', parts: [{ functionCall: { name: 'check_order', args: { order } }, thoughtSignature: `sig-${model}` }] } },
+      },
+      { role: 'tool', toolCallId: 'gen_0', name: 'check_order', content: `{"order":"${order}"}` },
+    ];
+    const contents = toGeminiContents([{ role: 'user', content: 'where?' }, ...turn('main', '1'), ...turn('backup', '2')], 'backup');
+    assert.equal(contents.length, 3);
+    assert.match(contents[0].parts[1].text, /"check_order" with \{"order":"1"\}.*\{"order":"1"\}/);
+    assert.equal(contents[1].parts[0].thoughtSignature, 'sig-backup');
+    assert.deepEqual(contents[2].parts, [{ functionResponse: { name: 'check_order', response: { result: '{"order":"2"}' } } }]);
+    assert.doesNotMatch(JSON.stringify(contents), /sig-main/);
   });
 
   it('merges consecutive same-role turns', () => {

@@ -8,7 +8,7 @@ This guide covers setting up an AI support assistant for your website, answering
 
 To install and run Sahayak itself, see the [README](../README.md#quick-start).
 
-> **About the screenshots:** they show a made-up shop, "Acme Store". The chat, Inbox and Knowledge gaps pictures show real Google Gemini answers. The **Preview & install** and **Overview** pictures come from the built-in test AI (see [section 14](#14-try-it-without-an-api-key)), so AI text in them starts with "Mock".
+> **About the screenshots:** they show a made-up shop, "Acme Store". The chat, Inbox and Knowledge gaps pictures show real Google Gemini answers. The **Preview & install** and **Overview** pictures come from the built-in test AI (see [section 15](#15-try-it-without-an-api-key)), so AI text in them starts with "Mock".
 
 ## Contents
 
@@ -22,14 +22,15 @@ To install and run Sahayak itself, see the [README](../README.md#quick-start).
 8. [Answer chats in the Inbox](#8-answer-chats-in-the-inbox)
 9. [AI help in the Inbox: summaries and reply drafts](#9-ai-help-in-the-inbox-summaries-and-reply-drafts)
 10. [Find and fill knowledge gaps](#10-find-and-fill-knowledge-gaps)
-11. [Track results on the Overview](#11-track-results-on-the-overview)
-12. [Switch AI providers](#12-switch-ai-providers)
-13. [A simple routine](#13-a-simple-routine)
-14. [Try it without an API key](#14-try-it-without-an-api-key)
-15. [Limits](#15-limits)
-16. [Troubleshooting](#16-troubleshooting)
-17. [Privacy and data](#17-privacy-and-data)
-18. [FAQ](#18-faq)
+11. [Let the bot do things: AI actions](#11-let-the-bot-do-things-ai-actions)
+12. [Track results on the Overview](#12-track-results-on-the-overview)
+13. [Switch AI providers](#13-switch-ai-providers)
+14. [A simple routine](#14-a-simple-routine)
+15. [Try it without an API key](#15-try-it-without-an-api-key)
+16. [Limits](#16-limits)
+17. [Troubleshooting](#17-troubleshooting)
+18. [Privacy and data](#18-privacy-and-data)
+19. [FAQ](#19-faq)
 
 ---
 
@@ -45,6 +46,7 @@ To install and run Sahayak itself, see the [README](../README.md#quick-start).
 | **Workspace** | Your company account. All bots, knowledge, chats and AI settings belong to it. |
 | **Bot** | One AI assistant with its own knowledge, tone, look and install code. Use one per website or brand. |
 | **Knowledge source** | One file, web page or text you added. Sahayak splits it into small pieces ("chunks") that the bot can search. |
+| **Action** | Something the bot can do through your own API, such as checking an order. |
 | **Handoff** | Moving a chat from the AI to your team. |
 | **Chat model** | The AI that writes replies, summaries and drafts. |
 | **Embedding model** | The AI that makes your knowledge searchable. |
@@ -71,7 +73,7 @@ New workspaces already use Google Gemini for both chat and knowledge search. You
 
 The default models are `gemini-flash-latest` for chat and `gemini-embedding-001` for embeddings.
 
-> ⚠️ **Free tiers** have per-minute and per-day limits, and their terms may let the provider use your prompts to improve its models. They are fine for trying Sahayak out. Before real customer conversations flow through it, move to a paid plan. See [section 12](#12-switch-ai-providers) for other providers.
+> ⚠️ **Free tiers** have per-minute and per-day limits, and their terms may let the provider use your prompts to improve its models. They are fine for trying Sahayak out. Before real customer conversations flow through it, move to a paid plan. See [section 13](#13-switch-ai-providers) for other providers.
 
 ## 3. Create a bot
 
@@ -79,7 +81,7 @@ The default models are `gemini-flash-latest` for chat and `gemini-embedding-001`
 2. Enter a **Bot name**. Visitors see it in the chat header, for example "Acme Support".
 3. Click **Create bot**.
 
-The bot opens with four tabs: **Knowledge**, **Knowledge gaps**, **Behavior & look** and **Preview & install**.
+The bot opens with five tabs: **Knowledge**, **Knowledge gaps**, **Actions**, **Behavior & look** and **Preview & install**.
 
 You can create several bots, for example one per website or brand. Each has its own knowledge, settings and inbox chats.
 
@@ -182,6 +184,7 @@ You never need to touch the code again after installing. Colour, welcome message
 
 - A chat bubble in the corner. It opens to your welcome message and suggested questions.
 - Answers appear word by word, in the visitor's language.
+- A **Confirm** card when the bot is about to change something for them, such as cancelling an order (see [section 11](#11-let-the-bot-do-things-ai-actions)).
 - 👍 / 👎 buttons under each AI answer. These ratings feed the **Helpful ratings** figure and **Knowledge gaps**.
 - A **Talk to a human** button (the person icon in the header), when human handoff is on.
 - While they wait for a person, a yellow box asks for their email, so your team can follow up if they leave.
@@ -222,6 +225,7 @@ If you reply to a chat that is **With AI**, you take it over automatically and t
 ### Check how the AI answered
 
 Under each AI answer you can see:
+- the **actions** it ran, if any, with their result;
 - the **sources** it used, with a match score;
 - the model and the response time;
 - the visitor's 👍 or 👎, if they rated it.
@@ -285,13 +289,61 @@ The **Knowledge gaps** tab shows you which questions the bot couldn't answer wel
 - the visitor rated the answer 👎;
 - there was no AI answer.
 
-Greetings, thank-yous, and requests that only a person with account access could handle (for example "where is my order #123") are ignored. Your own preview chats are not analysed.
+Greetings, thank-yous, and requests that only a person with account access could handle (for example "where is my order #123") are ignored. An [action](#11-let-the-bot-do-things-ai-actions) can let the bot handle those itself. Your own preview chats are not analysed.
 
 > 🔒 **Check draft answers before saving.** The bot can show this text to **any** visitor. Remove names, order numbers, emails and other personal details that came from the original chat.
 
 Each analysis is one request to your chat model and looks at up to 80 recent customer questions, with warning signs first. Running it again replaces the list.
 
-## 11. Track results on the Overview
+## 11. Let the bot do things: AI actions
+
+Knowledge lets the bot **answer**. Actions let it **do things** through your own systems while it chats: check an order, cancel it, book a slot or create a ticket.
+
+![Actions tab with two actions: Check order status, marked Looks up, and Cancel order, marked Makes changes and Asks first](images/ai-actions.jpg)
+
+### Try it in two minutes
+
+1. Open a bot, click **Actions**, then **Try with a demo shop**. This adds two actions that use a made-up shop.
+2. Go to **Preview & install** and ask: "Where is my order 1042? My email is demo@example.com".
+3. Then ask: "Please cancel order 1043". The bot shows a card with the details, and nothing happens until you press **Confirm**.
+
+Order 1043 can be cancelled. Order 1042 has shipped and 1044 is delivered, so the shop refuses to cancel them. Cancelled demo orders reset after 10 minutes.
+
+### Connect your own API
+
+You need the address of an API that answers with JSON. If you don't have a developer, tools such as Make or n8n can give you a webhook address that does this.
+
+1. Click **Add action**.
+2. **Name:** customers see it, for example "Check order status".
+3. **When should the bot use it?** Write this for the AI, for example "Use when the customer asks where their order is".
+4. **Details to ask the customer for:** add each one the API needs, such as `order_number` and `email`. The bot asks for whatever is missing.
+5. **Request to your API:** choose the method and enter the URL. Put details in the URL like this: `https://api.yourshop.com/orders/{{order_number}}`. The other details are sent as query parameters (GET, DELETE) or as a JSON body (POST, PUT, PATCH).
+6. **Headers:** add your API key here if the API needs one. It's encrypted, it's never shown again, and the AI never sees it. Don't put keys in the URL.
+7. **Safety:** see below.
+8. Fill in sample values under **Test it** and click **Send test request**. You see exactly what the AI will see.
+9. Click **Add action**.
+
+### Keep it safe
+
+- **Ask the customer to confirm first** is on by default for everything except GET. Keep it on for anything that changes data. Typing "yes" isn't enough: only the **Confirm** button runs the action.
+- **Let your API check who is asking.** Anyone can type an order number. Also ask for something only the customer knows, such as their email, and have your API answer only when both match.
+- **Fields the AI may see:** list only what customers need, such as `status, expectedDelivery`. Everything else is removed before the AI sees it.
+- **Tests and previews are real.** They send real requests to your API. Use test data for actions that change something.
+
+### See what happened
+
+In the Inbox, each action appears under the AI's reply with its result. Click it to see the details that were sent and what the AI was told.
+
+| Result | Meaning |
+|---|---|
+| **done** | Your API accepted the request. |
+| **asked the customer to confirm** | Nothing was sent yet. |
+| **failed** | It was not done. The reason is shown, for example "already shipped". |
+| **no clear answer, please check** | The request was sent, but your API didn't answer properly. Check in your own system whether it went through. The bot tells the customer that your team will check. |
+
+Each chat reply that uses an action makes at least two requests to your chat model, so it takes a little longer than a normal answer.
+
+## 12. Track results on the Overview
 
 ![Overview page with six stat cards, a daily conversations chart and the recent conversations list](images/overview.jpg)
 
@@ -312,7 +364,7 @@ Previews are left out of the conversation counts. Reply time, ratings and tokens
 
 **Reading the numbers:** a rising **Resolved by AI** with high **Helpful ratings** means the bot is learning. Many handoffs about the same topic point to a knowledge gap.
 
-## 12. Switch AI providers
+## 13. Switch AI providers
 
 The **AI providers** page has three parts:
 - **Chat model:** writes replies and powers the AI help features.
@@ -345,7 +397,7 @@ You can set chat and embeddings to different providers. For example, you can use
 - **Embedding model:** your existing knowledge has to be **re-indexed**, because search vectors from different models can't be compared. A yellow **Knowledge needs re-indexing** banner appears. Click **Re-index now** there, or **Re-index** on a bot's Knowledge tab. Until re-indexing finishes, bots can't search the old sources.
 - **API keys:** keys are encrypted before they're stored and are never shown again. To change a key, paste the new one in its place.
 
-## 13. A simple routine
+## 14. A simple routine
 
 | When | Who | What |
 |---|---|---|
@@ -353,7 +405,7 @@ You can set chat and embeddings to different providers. For example, you can use
 | Every week | Owner | Run **Knowledge gaps** for 7 days and answer the top questions. Look through 👎 answers in the Inbox. Check the trends on the **Overview**. |
 | When something changes | Owner | Update knowledge, such as prices, policies, holidays or new products. Delete old sources. Test in the **Live preview**. |
 
-## 14. Try it without an API key
+## 15. Try it without an API key
 
 Sahayak includes a small **test AI** (a mock that speaks the OpenAI API), so you can click through every feature offline.
 
@@ -366,11 +418,12 @@ Sahayak includes a small **test AI** (a mock that speaks the OpenAI API), so you
 How the test AI behaves:
 - It answers with the most relevant line from your knowledge.
 - It hands the chat to a person whenever a message mentions "human".
+- It runs the demo shop actions when a message mentions an order.
 - AI help features return simple placeholder text that starts with "Mock".
 
 Switch back to a real provider before you go live.
 
-## 15. Limits
+## 16. Limits
 
 | What | Limit |
 |---|---|
@@ -380,6 +433,7 @@ Switch back to a real provider before you go live.
 | AI help: Suggest reply, Polish, Summarize, Knowledge gaps, Suggest from knowledge | 20 per minute per teammate |
 | Dashboard requests | 600 per minute |
 | File upload | 10 MB, one file at a time |
+| Actions | 10 per bot, 4 runs per reply, 10 seconds for your API to answer |
 | Suggested questions | 6 per bot |
 | Visitor message length | 2,000 characters |
 | Team reply length | 4,000 characters |
@@ -387,7 +441,7 @@ Switch back to a real provider before you go live.
 
 Your AI provider also has its own limits, especially on free tiers.
 
-## 16. Troubleshooting
+## 17. Troubleshooting
 
 | Problem | What to do |
 |---|---|
@@ -404,17 +458,19 @@ Your AI provider also has its own limits, especially on free tiers.
 | The widget doesn't appear on your website | Check four things: **Bot is active** is on; your domain is under **Allowed websites** (or the list is empty); the server address in the snippet is reachable from the internet; and the browser console shows no errors. |
 | **Suggest from knowledge** shows an error | The bot needs at least one **Ready** knowledge source. |
 | A chat has no AI summary | Summaries are only automatic when the chat is handed to your team. Click **Summarize**. A chat with no visitor message can't be summarised. |
+| The bot doesn't use an action | Check that it isn't turned off, and make **When should the bot use it?** more specific. Then try it in the preview. |
+| An action shows **failed** | Open it in the Inbox to see the reason, then use **Test it** on the Actions tab. "HTTP 401" or "403" means the API key in the headers is wrong. "The API redirected" means you should use the final URL. |
 | Knowledge gaps says "No chats in this period yet" | Choose a longer period. Only real visitor chats are analysed, not previews. |
 
-## 17. Privacy and data
+## 18. Privacy and data
 
 - Your knowledge, chats and visitor emails are stored in your own MongoDB database.
-- API keys are encrypted with AES-256-GCM before they're stored, and they're never sent back to the browser.
-- To write answers, summaries and drafts, Sahayak sends parts of the chat and your knowledge to the AI provider you chose. Pick a provider and plan whose data terms suit your business. Free tiers may use your prompts to improve their models.
+- API keys, including the ones in action headers, are encrypted with AES-256-GCM before they're stored, and they're never sent back to the browser.
+- To write answers, summaries and drafts, Sahayak sends parts of the chat, your knowledge and the results of actions to the AI provider you chose. Pick a provider and plan whose data terms suit your business. Free tiers may use your prompts to improve their models.
 - **Treat knowledge as public.** The bot can quote anything in it to any visitor. Don't upload internal-only information such as staff details, margins or passwords.
 - Deleting a bot permanently deletes its knowledge and conversations.
 
-## 18. FAQ
+## 19. FAQ
 
 **Will the bot make things up?**
 It is instructed to answer only from your knowledge, and to say so when it doesn't know. If handoff is on, it also offers a person. AI can still make mistakes, so test common questions in the preview and keep an eye on 👎 ratings and Knowledge gaps.

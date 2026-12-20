@@ -1,4 +1,4 @@
-import { ArrowLeft, CircleCheck, Hand, Headset, Inbox as InboxIcon, RefreshCw, Send, Sparkles, ThumbsDown, ThumbsUp, Undo2, UserRound, WandSparkles } from 'lucide-react';
+import { ArrowLeft, CircleCheck, Hand, Headset, Inbox as InboxIcon, RefreshCw, Send, Sparkles, ThumbsDown, ThumbsUp, Undo2, UserRound, WandSparkles, Zap } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useOutletContext, useParams } from 'react-router';
 import { useToast } from '../components/Toast.jsx';
@@ -31,6 +31,44 @@ const FILTERS = [
   { value: 'resolved', label: 'Resolved', countKey: 'resolved' },
 ];
 
+// What the AI did through the business's API while writing a reply (AI actions).
+const ACTION_STATE = {
+  asked: { label: 'asked the customer to confirm', className: 'text-slate-500' },
+  ok: { label: 'done', className: 'text-emerald-700' },
+  failed: { label: 'failed', className: 'text-red-600' },
+  unknown: { label: 'no clear answer, please check', className: 'text-amber-700' },
+};
+
+function ActionRun({ run }) {
+  const state = ACTION_STATE[run.state] || ACTION_STATE.unknown;
+  return (
+    <details className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-left">
+      <summary className="cursor-pointer">
+        <Zap className="mr-1 inline size-3.5 text-indigo-500" aria-hidden="true" />
+        <span className="font-medium text-slate-700">{run.name}</span>
+        <span className={state.className}> · {state.label}</span>
+        {run.confirmed && <span> · confirmed by the customer</span>}
+        {run.durationMs > 0 && <span> · {formatDuration(run.durationMs)}</span>}
+      </summary>
+      <dl className="mt-1.5 space-y-1 border-t border-slate-100 pt-1.5">
+        {run.inputs?.map((i) => (
+          <div key={i.label} className="flex gap-1.5">
+            <dt>{i.label}:</dt>
+            <dd className="min-w-0 break-words text-slate-700">{i.value}</dd>
+          </div>
+        ))}
+        {run.error && <div className="text-red-600">{run.error}</div>}
+        {run.result && (
+          <div>
+            <dt>What the AI was told:</dt>
+            <dd className="font-mono break-words whitespace-pre-wrap text-slate-700">{run.result}</dd>
+          </div>
+        )}
+      </dl>
+    </details>
+  );
+}
+
 function MessageBubble({ message: m }) {
   if (m.role === 'system') {
     return (
@@ -62,8 +100,11 @@ function MessageBubble({ message: m }) {
           <div className="chat-md break-words" dangerouslySetInnerHTML={{ __html: renderMarkdown(m.content) }} />
         )}
       </div>
-      {m.role === 'ai' && (m.sources?.length > 0 || m.usage || m.feedback || m.errorDetail) && (
+      {m.role === 'ai' && (m.sources?.length > 0 || m.actions?.length > 0 || m.usage || m.feedback || m.errorDetail) && (
         <div className="mt-1.5 max-w-[85%] space-y-0.5 text-right text-xs text-slate-500">
+          {m.actions?.map((run, i) => (
+            <ActionRun key={i} run={run} />
+          ))}
           {m.errorDetail && <p className="text-red-600">{m.errorDetail}</p>}
           {m.sources?.length > 0 && <p>Sources: {m.sources.map((s) => `${s.title} (${Math.round((s.score || 0) * 100)}% match)`).join(' · ')}</p>}
           <p className="flex items-center justify-end gap-2">

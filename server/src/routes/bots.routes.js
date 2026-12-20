@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { requireRole } from '../middleware/auth.js';
 import { Bot } from '../models/Bot.js';
+import { BotAction } from '../models/BotAction.js';
 import { Chunk } from '../models/Chunk.js';
 import { Conversation } from '../models/Conversation.js';
 import { KnowledgeSource } from '../models/KnowledgeSource.js';
@@ -88,6 +89,7 @@ router.patch('/:botId', validateBody(botFields.partial()), async (req, res) => {
 router.delete('/:botId', requireRole('owner', 'admin'), async (req, res) => {
   const bot = await findOrgBot(req.params.botId, req.user.org);
   await Promise.all([
+    BotAction.deleteMany({ bot: bot._id }),
     Chunk.deleteMany({ bot: bot._id }),
     KnowledgeSource.deleteMany({ bot: bot._id }),
     Message.deleteMany({ bot: bot._id }),

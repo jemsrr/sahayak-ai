@@ -40,8 +40,8 @@ export const env = Object.freeze({
   jwtSecret: required('JWT_SECRET'),
   jwtExpiresIn: read('JWT_EXPIRES_IN', '7d'),
   encryptionKey,
-  // Allow AI base URLs on private networks (e.g. a local Ollama). Off by default in production to prevent SSRF.
-  allowPrivateAiUrls: read('ALLOW_PRIVATE_AI_URLS', read('NODE_ENV') === 'production' ? 'false' : 'true') === 'true',
+  // Allow AI base URLs and AI actions on private networks (e.g. a local Ollama). Off by default in production to prevent SSRF.
+  allowPrivateUrls: read('ALLOW_PRIVATE_AI_URLS', read('NODE_ENV') === 'production' ? 'false' : 'true') === 'true',
   vectorSearch: read('VECTOR_SEARCH', 'local'),
   atlasVectorIndex: read('ATLAS_VECTOR_INDEX', 'chunk_vector_index'),
   atlasVectorDimensions: Number(read('ATLAS_VECTOR_DIMENSIONS', 768)),

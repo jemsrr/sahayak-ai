@@ -2,7 +2,7 @@
 
 **An AI customer-support agent for small businesses, built on the MERN stack.**
 
-Businesses teach it with their own PDFs, docs, web pages and FAQs, then add it to their website with one `<script>` tag. It answers visitors in real time, in their language, using only the business's knowledge. When it can't help, it hands the chat to a human teammate in a live inbox. The AI provider is chosen in the dashboard: start free with Google Gemini, then switch to OpenAI, Claude, Groq, Ollama or any OpenAI-compatible server without changing code.
+Businesses teach it with their own PDFs, docs, web pages and FAQs, then add it to their website with one `<script>` tag. It answers visitors in real time, in their language, using only the business's knowledge. With **AI actions** it also does things, such as checking or cancelling an order through the business's own API. When it can't help, it hands the chat to a human teammate in a live inbox. The AI provider is chosen in the dashboard: start free with Google Gemini, then switch to OpenAI, Claude, Groq, Ollama or any OpenAI-compatible server without changing code.
 
 *"Sahayak" (સહાયક / सहायक) means "helper".*
 
@@ -23,6 +23,7 @@ Businesses teach it with their own PDFs, docs, web pages and FAQs, then add it t
 - Analytics: conversations, AI resolution rate, handoffs, reply time, 👍/👎 ratings, token usage and a daily chart
 - A live widget preview inside the dashboard, plus a demo website page
 - **Knowledge gaps:** the AI reads recent chats and lists the questions the bot couldn't answer, grouped into FAQ-style questions. If a teammate already answered one in the inbox, it drafts the answer. One click adds it to the knowledge base.
+- **AI actions:** connect your own API, and the bot can look things up or make changes during a chat. You choose the request, the details to ask for and the fields the AI may see, then test it in the dashboard. Two ready-made actions with a demo shop let you try it without an API.
 - **Suggest from knowledge:** the AI proposes the widget's quick-reply questions from the bot's documents
 
 **For support agents**
@@ -33,13 +34,15 @@ Businesses teach it with their own PDFs, docs, web pages and FAQs, then add it t
 
 **For website visitors**
 - Replies stream in word by word (Server-Sent Events) and are grounded in the business's knowledge
+- For anything that changes data, a **Confirm** card with the details. The server runs the action only after the visitor presses the button.
 - A "Talk to a human" button. The AI can also hand off on its own through a tool call. Visitors can leave an email.
 
 **Under the hood**
 - **RAG pipeline:** extract → chunk (paragraph- and sentence-aware) → embed → vector search (in-process cosine or MongoDB Atlas Vector Search)
-- **Provider-agnostic LLM layer:** small `fetch`-based adapters for Gemini, OpenAI, Anthropic and Voyage, plus any OpenAI-compatible server. Covers streaming, tool calling, retries with `retry-after`, and plain-language error messages.
+- **Provider-agnostic LLM layer:** small `fetch`-based adapters for Gemini, OpenAI, Anthropic and Voyage, plus any OpenAI-compatible server. Covers streaming, multi-step tool calling, retries with `retry-after`, and plain-language error messages.
 - **Safe model switching:** every chunk stores an embedding signature. Changing the embedding model flags old knowledge as stale, and one click re-indexes it.
-- **Security:** multi-tenant isolation, bcrypt, JWT, AES-256-GCM key encryption, SSRF guards on URL import, per-bot domain allow-lists, rate limits and zod validation
+- **Safe tool use:** the model picks an action and its inputs, and nothing else. Confirmations are one-time and enforced on the server, requests that change data are never retried, unclear results are reported as unclear, and every run is logged in the Inbox.
+- **Security:** multi-tenant isolation, bcrypt, JWT, AES-256-GCM key encryption, SSRF guards on URL imports and AI actions, per-bot domain allow-lists, rate limits and zod validation
 - **Embeddable widget:** one dependency-free script with Shadow DOM style isolation, floating or inline mode, and a polling fallback
 
 ## Tech stack
@@ -88,7 +91,7 @@ In **AI providers**:
 2. Set **Chat model** to provider *OpenAI-compatible*, model `mock-chat`, and save.
 3. Set **Embedding model** to provider *OpenAI-compatible*, model `mock-embed`, dimensions empty, and save.
 
-The mock answers with the most relevant line of your knowledge. It hands off to a human when you mention "human".
+The mock answers with the most relevant line of your knowledge. It hands off to a human when you mention "human", and runs the demo shop actions when you mention an order.
 
 ## Add the widget to a website
 
@@ -144,7 +147,7 @@ Chat and embeddings are configured separately. For example, you can run Claude f
 | `CLIENT_URL` | Dashboard origin(s), comma-separated | `http://localhost:5173` |
 | `SERVE_CLIENT` | `true` to serve the built dashboard from the API | `false` |
 | `VECTOR_SEARCH` | `local` (cosine in Node) or `atlas` (Atlas Vector Search) | `local` |
-| `ALLOW_PRIVATE_AI_URLS` | Allow private-network base URLs such as a local Ollama | `true` in development, `false` in production |
+| `ALLOW_PRIVATE_AI_URLS` | Allow AI base URLs (such as a local Ollama) and AI actions on private networks | `true` in development, `false` in production |
 | `GEMINI_API_KEY`, `OPENAI_API_KEY`, … | Optional platform fallback keys, used when a workspace hasn't saved its own | empty |
 
 The dashboard reads `VITE_API_URL` (see [client/.env.example](client/.env.example)). It defaults to `http://localhost:5000`.
@@ -155,8 +158,8 @@ The dashboard reads `VITE_API_URL` (see [client/.env.example](client/.env.exampl
 |---|---|
 | `npm run dev` | API (auto-restart on change) and dashboard (Vite) together |
 | `npm run setup` | Create `server/.env` with fresh secrets |
-| `npm test` | Unit tests (46): provider adapters, Gemini backup model, citations, chunker, encryption, prompt building, HTML extraction, AI-assist prompts and output parsing |
-| `npm run test:e2e` | End-to-end suite: boots the API on a throwaway database with a mock LLM, runs 63 checks, then cleans up |
+| `npm test` | Unit tests (67): provider adapters, Gemini backup model, AI actions, private-address checks, citations, chunker, encryption, prompt building, HTML extraction, AI-assist prompts and output parsing |
+| `npm run test:e2e` | End-to-end suite: boots the API on a throwaway database with a mock LLM, runs 99 checks, then cleans up |
 | `npm run build` | Production build of the dashboard (`client/dist`) |
 | `npm start` | Start the API in production mode |
 | `npm run mock-llm -w server` | Run the mock OpenAI-compatible LLM for key-free demos |
@@ -182,7 +185,7 @@ Keep the generated `ENCRYPTION_KEY`: if it changes, saved AI provider keys can't
 
 ```
 client/                 React dashboard
-  src/pages/            Overview, Bots, Bot detail (Knowledge · Knowledge gaps · Behavior & look · Preview & install), Inbox, AI providers
+  src/pages/            Overview, Bots, Bot detail (Knowledge · Knowledge gaps · Actions · Behavior & look · Preview & install), Inbox, AI providers
   src/components/       UI kit, app layout, analytics chart
 server/
   public/widget.js      Embeddable chat widget (vanilla JS, no build step)
@@ -190,6 +193,7 @@ server/
   src/services/ai/      LLM provider adapters + registry
   src/services/rag/     Extraction, chunking, ingestion queue, vector search, retrieval
   src/services/chat/    Support agent: system prompt, tool loop, human handoff
+  src/services/actions/ AI actions: tool definitions, safe HTTP requests, result filtering
   src/services/assist/  AI assist: reply copilot, chat summaries, knowledge gaps, suggested questions
   src/routes/           REST, widget and SSE endpoints
   test/                 Unit tests and the end-to-end suite (test/e2e)
@@ -199,4 +203,4 @@ docs/PROJECT_PLAN.md    Product and technical plan
 
 ## Roadmap
 
-Next up: team invites and roles UI, httpOnly refresh tokens, a durable job queue (BullMQ), whole-site crawling, per-bot model overrides and usage quotas. After that come tickets, custom HTTP tools (for example order lookup), WhatsApp and email channels, and billing. Details are in [the project plan](docs/PROJECT_PLAN.md#4-scope-and-roadmap).
+Next up: team invites and roles UI, httpOnly refresh tokens, a durable job queue (BullMQ), whole-site crawling, per-bot model overrides and usage quotas. After that come tickets, WhatsApp and email channels, and billing. Details are in [the project plan](docs/PROJECT_PLAN.md#4-scope-and-roadmap).

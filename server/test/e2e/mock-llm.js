@@ -1,7 +1,8 @@
 // A tiny OpenAI-compatible LLM server for end-to-end tests and key-free local demos.
 //
 // - POST /v1/chat/completions  streams "Mock answer: <first line of the retrieved knowledge>",
-//                              or calls the handoff_to_human tool when the visitor mentions "human"
+//                              or calls the handoff_to_human tool when the visitor mentions "human",
+//                              or one of the bot's AI actions when the visitor mentions an order
 // - POST /v1/embeddings        deterministic 64-dim bag-of-words vectors (similar text → similar vectors)
 // - GET  /v1/models            lists mock-chat and mock-embed
 //
@@ -22,11 +23,28 @@ function embed(text) {
 const sse = (res, payload) => res.write(`data: ${typeof payload === 'string' ? payload : JSON.stringify(payload)}\n\n`);
 const delta = (d, finishReason = null) => ({ choices: [{ index: 0, delta: d, finish_reason: finishReason }] });
 
-function streamHandoff(res) {
-  sse(res, delta({ role: 'assistant', tool_calls: [{ index: 0, id: 'call_1', type: 'function', function: { name: 'handoff_to_human', arguments: '' } }] }));
-  sse(res, delta({ tool_calls: [{ index: 0, function: { arguments: '{"reason":' } }] }));
-  sse(res, delta({ tool_calls: [{ index: 0, function: { arguments: '"Visitor asked for a human"}' } }] }));
+function streamToolCall(res, name, args) {
+  const json = JSON.stringify(args);
+  const middle = Math.ceil(json.length / 2);
+  sse(res, delta({ role: 'assistant', tool_calls: [{ index: 0, id: 'call_1', type: 'function', function: { name, arguments: '' } }] }));
+  sse(res, delta({ tool_calls: [{ index: 0, function: { arguments: json.slice(0, middle) } }] }));
+  sse(res, delta({ tool_calls: [{ index: 0, function: { arguments: json.slice(middle) } }] }));
   sse(res, delta({}, 'tool_calls'));
+}
+
+/** "Cancel order 1043, demo@example.com" → a call to the matching AI action, with whatever details were given. */
+function chooseAction(tools, text) {
+  if (!/\border\b/i.test(text)) return null;
+  const actions = tools.map((t) => t.function).filter((f) => f.name !== 'handoff_to_human');
+  const wantsCancel = /cancel/i.test(text);
+  const action = actions.find((f) => f.name.includes('cancel') === wantsCancel);
+  if (!action) return null;
+  const args = {};
+  for (const name of Object.keys(action.parameters?.properties || {})) {
+    const value = name === 'email' ? text.match(/[^\s@,]+@[^\s@,]+\.\w+/)?.[0] : text.match(/\b\d{3,}\b/)?.[0];
+    if (value) args[name] = value;
+  }
+  return { name: action.name, args };
 }
 
 const firstKnowledgeLine = (system) => {
@@ -79,6 +97,13 @@ function assistReply(system, user) {
 function streamAnswer(res, messages) {
   const system = messages.find((m) => m.role === 'system')?.content || '';
   const user = [...messages].reverse().find((m) => m.role === 'user')?.content || '';
+  const last = messages.at(-1);
+  const toolResult = last?.role === 'tool' ? last.content : String(user).startsWith('[I pressed Confirm') ? user.split('\n')[1] : null;
+  if (toolResult) {
+    sse(res, delta({ content: `Mock result: ${toolResult}` }));
+    sse(res, delta({}, 'stop'));
+    return;
+  }
   // Default (the support agent): answer with the first line of the retrieved knowledge.
   const reply = assistReply(system, String(user)) ?? `Mock answer: ${firstKnowledgeLine(system).slice(0, 90)}`;
   for (const word of reply.split(/(?<= )/)) sse(res, delta({ content: word }));
@@ -111,9 +136,19 @@ export function startMockLLM(port = 0, host = '127.0.0.1') {
     if (req.method === 'POST' && req.url === '/v1/chat/completions') {
       const messages = json.messages || [];
       const lastUser = [...messages].reverse().find((m) => m.role === 'user')?.content || '';
-      const alreadyCalledTool = messages.some((m) => m.role === 'tool');
+      const confirmed = lastUser.startsWith('[I pressed Confirm');
+      const canCallTool = json.tools?.length && messages.at(-1)?.role === 'user' && !confirmed;
+      const waiting = /waiting_for_confirmation/.test(messages.at(-1)?.content || '');
+      // "break the AI" simulates a provider that fails after the tool result has been sent to it.
+      if (!canCallTool && !waiting && messages.some((m) => m.role === 'user' && /break the AI/.test(m.content))) {
+        res.writeHead(400, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: { message: 'mock failure' } }));
+        return;
+      }
       res.writeHead(200, { 'content-type': 'text/event-stream' });
-      if (/human/i.test(lastUser) && json.tools?.length && !alreadyCalledTool) streamHandoff(res);
+      const action = canCallTool && chooseAction(json.tools, lastUser);
+      if (canCallTool && /human/i.test(lastUser)) streamToolCall(res, 'handoff_to_human', { reason: 'Visitor asked for a human' });
+      else if (action) streamToolCall(res, action.name, action.args);
       else streamAnswer(res, messages);
       sse(res, '[DONE]');
       res.end();

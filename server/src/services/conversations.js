@@ -5,6 +5,7 @@ import { emitToOrg, emitToVisitor } from '../sockets/index.js';
 import { generateInsightsInBackground } from './assist/insights.js';
 
 const PREVIEW_LENGTH = 140;
+const PENDING_ACTION_TTL_MS = 30 * 60_000;
 
 export function serializeMessage(m, { forVisitor = false } = {}) {
   const base = {
@@ -26,6 +27,7 @@ export function serializeMessage(m, { forVisitor = false } = {}) {
   return {
     ...base,
     sources: m.sources || [],
+    actions: m.actions || [],
     usage: m.usage?.model ? m.usage : null,
     isError: Boolean(m.isError),
     errorDetail: m.errorDetail || null,
@@ -62,6 +64,17 @@ export function serializeConversation(c) {
       : null,
     createdAt: c.createdAt,
   };
+}
+
+/** The action waiting for the visitor's Confirm, or null if there is none or it's too old. */
+export function openPendingAction(c) {
+  const pending = c.status === 'ai' ? c.pendingAction : null;
+  return pending?.id && Date.now() - new Date(pending.createdAt).getTime() < PENDING_ACTION_TTL_MS ? pending : null;
+}
+
+export function serializePendingAction(c) {
+  const pending = openPendingAction(c);
+  return pending && { id: pending.id, name: pending.name, details: pending.details.map(({ label, value }) => ({ label, value })) };
 }
 
 async function loadForDashboard(conversationId) {
@@ -124,8 +137,9 @@ export async function changeStatus(conversation, status, { agent, reason, note =
   }
   if (status === 'ai') set.unreadCount = 0;
 
-  await Conversation.updateOne({ _id: conversation._id }, { $set: set });
-  Object.assign(conversation, set);
+  // A request to confirm belongs to the AI's part of the chat, so it ends when the status changes.
+  await Conversation.updateOne({ _id: conversation._id }, { $set: set, $unset: { pendingAction: 1 } });
+  Object.assign(conversation, set, { pendingAction: undefined });
 
   emitToVisitor(conversation._id, 'conversation:status', { status, agentName: agent?.name || null });
   if (note) await addMessage(conversation, { role: 'system', content: STATUS_NOTES[status]({ agentName: agent?.name }) });

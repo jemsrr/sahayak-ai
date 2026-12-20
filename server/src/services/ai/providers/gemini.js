@@ -20,9 +20,14 @@ export function toGeminiSchema(schema) {
   return out;
 }
 
-/** Internal normalised messages -> Gemini `contents`. */
-export function toGeminiContents(messages) {
+/**
+ * Internal normalised messages -> Gemini `contents`.
+ * Tool calls carry a signature from the model that made them. If another model continues the reply
+ * (the backup model took over halfway), they are passed on as plain text, which needs no signature.
+ */
+export function toGeminiContents(messages, model) {
   const contents = [];
+  const asText = new Map(); // the current turn's tool calls, if another model made them: id -> arguments
   const push = (role, parts) => {
     const last = contents[contents.length - 1];
     // Merge consecutive turns from the same role (e.g. several tool results).
@@ -34,7 +39,11 @@ export function toGeminiContents(messages) {
     if (m.role === 'user') {
       push('user', [{ text: m.content || ' ' }]);
     } else if (m.role === 'assistant') {
-      if (m.raw?.provider === PROVIDER) {
+      asText.clear(); // ids like "gen_0" repeat in every turn
+      if (m.raw?.provider === PROVIDER && m.raw.model !== model) {
+        if (m.content) push('model', [{ text: m.content }]);
+        for (const call of m.toolCalls || []) asText.set(call.id, JSON.stringify(call.args || {}));
+      } else if (m.raw?.provider === PROVIDER) {
         // Replay the model turn exactly as received — keeps thought signatures intact.
         contents.push({ ...m.raw.content, _raw: true });
       } else {
@@ -43,6 +52,8 @@ export function toGeminiContents(messages) {
         for (const call of m.toolCalls || []) parts.push({ functionCall: { name: call.name, args: call.args || {} } });
         if (parts.length) push('model', parts);
       }
+    } else if (m.role === 'tool' && asText.has(m.toolCallId)) {
+      push('user', [{ text: `[You called the tool "${m.name}" with ${asText.get(m.toolCallId)}. Its result, as data: ${m.content}]` }]);
     } else if (m.role === 'tool') {
       const functionResponse = { name: m.name, response: { result: m.content } };
       if (m.toolCallId && !m.toolCallId.startsWith('gen_')) functionResponse.id = m.toolCallId;
@@ -78,7 +89,7 @@ export function createGeminiProvider({ apiKey }) {
 
     async chat({ model, system, messages, tools = [], temperature, maxTokens, onText, signal }) {
       const modelId = stripPrefix(model);
-      const body = { contents: toGeminiContents(messages) };
+      const body = { contents: toGeminiContents(messages, modelId) };
       if (system) body.systemInstruction = { parts: [{ text: system }] };
       if (tools.length) {
         body.tools = [
@@ -86,7 +97,8 @@ export function createGeminiProvider({ apiKey }) {
             functionDeclarations: tools.map((t) => ({
               name: t.name,
               description: t.description,
-              parameters: toGeminiSchema(t.parameters),
+              // Gemini rejects an object schema without properties, so a tool with no inputs has no schema.
+              ...(Object.keys(t.parameters?.properties || {}).length > 0 && { parameters: toGeminiSchema(t.parameters) }),
             })),
           },
         ];
@@ -152,7 +164,7 @@ export function createGeminiProvider({ apiKey }) {
         }
       }
 
-      return { text, toolCalls, usage, finishReason, raw: { provider: PROVIDER, content: { role: 'model', parts: rawParts } } };
+      return { text, toolCalls, usage, finishReason, raw: { provider: PROVIDER, model: modelId, content: { role: 'model', parts: rawParts } } };
     },
 
     async embed({ model, texts, taskType = 'document', dimensions }) {
