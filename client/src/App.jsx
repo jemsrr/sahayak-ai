@@ -10,17 +10,19 @@ import BotsPage from './pages/BotsPage.jsx';
 import InboxPage from './pages/InboxPage.jsx';
 import OverviewPage from './pages/OverviewPage.jsx';
 
+const OFFLINE_MESSAGE = "Can't reach the server. Trying again…";
+
 function RequireAuth({ children }) {
-  const { user, loading } = useAuth();
+  const { user, loading, offline } = useAuth();
   const location = useLocation();
-  if (loading) return <PageLoader />;
+  if (loading) return <PageLoader message={offline && OFFLINE_MESSAGE} />;
   if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
   return children;
 }
 
 function GuestOnly({ children }) {
-  const { user, loading } = useAuth();
-  if (loading) return <PageLoader />;
+  const { user, loading, offline } = useAuth();
+  if (loading) return <PageLoader message={offline && OFFLINE_MESSAGE} />;
   if (user) return <Navigate to="/" replace />;
   return children;
 }

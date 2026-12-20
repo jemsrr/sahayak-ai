@@ -105,9 +105,10 @@ export const Badge = ({ color = 'gray', className, children }) => (
 
 export const Spinner = ({ className }) => <Loader2 className={cx('size-5 animate-spin text-slate-400', className)} aria-label="Loading" />;
 
-export const PageLoader = () => (
-  <div className="flex h-64 items-center justify-center">
+export const PageLoader = ({ message }) => (
+  <div className="flex h-64 flex-col items-center justify-center gap-3">
     <Spinner className="size-6" />
+    {message && <p role="status" className="text-sm text-slate-500">{message}</p>}
   </div>
 );
 
