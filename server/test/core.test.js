@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import './helpers.js';
 
 const { chunkText, cleanText } = await import('../src/services/rag/chunker.js');
-const { parseEncryptionKey, redactUri } = await import('../src/utils/config.js');
+const { parseEncryptionKey, parseProxyHops, redactUri } = await import('../src/utils/config.js');
 const { normalize, dot } = await import('../src/services/rag/vector.js');
 const { uniqueSources } = await import('../src/services/rag/retriever.js');
 const { encryptSecret, decryptSecret, maskSecret } = await import('../src/utils/crypto.js');
@@ -79,6 +79,12 @@ describe('configuration', () => {
     assert.equal(parseEncryptionKey(Buffer.from(hex, 'hex').toString('base64')), hex);
     assert.throws(() => parseEncryptionKey('too-short'), /32 bytes/);
     assert.throws(() => parseEncryptionKey(Buffer.alloc(16).toString('base64')), /32 bytes/);
+  });
+
+  it('accepts only a sensible number of proxies', () => {
+    assert.equal(parseProxyHops('3'), 3);
+    assert.equal(parseProxyHops('0'), 0);
+    for (const bad of ['true', '-1', '1.5', '99']) assert.throws(() => parseProxyHops(bad), /TRUST_PROXY_HOPS/);
   });
 
   it('never shows database credentials in logs', () => {

@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
-import { parseEncryptionKey, redactUri } from '../utils/config.js';
+import { parseEncryptionKey, parseProxyHops, redactUri } from '../utils/config.js';
 
 // Always load server/.env, no matter which directory the process was started from.
 dotenv.config({ path: path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.env'), quiet: true });
@@ -33,6 +33,7 @@ export const env = Object.freeze({
     .split(',')
     .map((url) => url.trim().replace(/\/+$/, ''))
     .filter(Boolean),
+  proxyHops: parseProxyHops(read('TRUST_PROXY_HOPS', read('NODE_ENV') === 'production' ? '1' : '0')),
   serveClient: read('SERVE_CLIENT', 'false') === 'true',
   mongoUri,
   mongoUriForLogs: redactUri(mongoUri),

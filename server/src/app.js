@@ -25,7 +25,7 @@ const clientDist = path.resolve(here, '../../client/dist');
 export function createApp() {
   const app = express();
   app.disable('x-powered-by');
-  if (env.isProd) app.set('trust proxy', 1); // behind Render/Railway/Nginx
+  app.set('trust proxy', env.proxyHops); // so rate limits see the visitor's address, not the proxy's
 
   app.use(
     helmet({

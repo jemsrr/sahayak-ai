@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| **Status** | MVP complete, plus AI assist features (§4): 45 unit tests and 63 end-to-end checks passing, and a full pass with live Gemini (§11). User guide: [USER_GUIDE.md](USER_GUIDE.md) |
+| **Status** | MVP complete, plus AI assist features (§4): 46 unit tests and 63 end-to-end checks passing, and a full pass with live Gemini (§11). User guide: [USER_GUIDE.md](USER_GUIDE.md) |
 | **Stack** | MongoDB · Express 5 · React 19 · Node.js 20+ (MERN), Socket.IO, Tailwind CSS v4 |
 | **AI** | Retrieval-augmented generation (RAG), tool calling, streaming, pluggable LLM providers |
 | **Default provider** | Google Gemini free tier (chat `gemini-flash-latest`, embeddings `gemini-embedding-001`) |
@@ -277,7 +277,7 @@ Widget conversation routes authenticate with the `X-Conversation-Token` header. 
 
 | Layer | What | How to run |
 |---|---|---|
-| Unit (45 tests) | Gemini, Anthropic and OpenAI adapters with stubbed `fetch` (streaming, tool calls, thought-signature replay, 429 retry hints, empty thinking-model replies, batching fallback, wrong vector sizes), the backup chat model, chunker, vector maths, citations, encryption, prompt building, HTML extraction, and AI-assist prompts and output parsing (JSON extraction, transcripts, gap grouping, skipping handled questions) | `npm test` |
+| Unit (46 tests) | Gemini, Anthropic and OpenAI adapters with stubbed `fetch` (streaming, tool calls, thought-signature replay, 429 retry hints, empty thinking-model replies, batching fallback, wrong vector sizes), the backup chat model, chunker, vector maths, citations, encryption, prompt building, HTML extraction, and AI-assist prompts and output parsing (JSON extraction, transcripts, gap grouping, skipping handled questions) | `npm test` |
 | End-to-end (63 checks) | Boots the real API against a throwaway MongoDB database and a mock OpenAI-compatible LLM. Covers auth, provider settings, ingestion, SSRF guard, streaming chat, RAG grounding, handoff, inbox, the automatic handoff summary, reply copilot, knowledge gaps (including a second analysis), suggested questions, re-index and analytics. The database is dropped afterwards. | `npm run test:e2e` |
 | Manual UI pass | Every page checked in Chrome: dashboard, live widget preview, floating widget, realtime agent replies, Inbox AI summary and copilot, Knowledge gaps tab | See README "Try it without an API key" |
 
@@ -302,7 +302,7 @@ The automated suites don't spend real API quota. OpenAI and Claude are covered b
 | **Single service** (simplest) | `npm run build` then `SERVE_CLIENT=true npm start`. Express serves the API, `widget.js` and the built dashboard from one URL. [render.yaml](../render.yaml) sets this up on Render. Also works on Railway, Fly.io or a VPS. |
 | **Split** | API on Render or Railway. Dashboard on Vercel or Netlify with `VITE_API_URL` pointing at the API. Set `CLIENT_URL` on the API. |
 | Database | MongoDB Atlas (the free M0 tier is fine for demos). Set `VECTOR_SEARCH=atlas` and run `npm run atlas:index` for larger knowledge bases. |
-| Required env | `MONGODB_URI`, `JWT_SECRET`, `ENCRYPTION_KEY` (32 bytes as 64 hex or 44 base64 characters; keep it stable or saved keys become unreadable), `PUBLIC_SERVER_URL` (automatic on Render), `CLIENT_URL` (split setup only), `NODE_ENV=production` |
+| Required env | `MONGODB_URI`, `JWT_SECRET`, `ENCRYPTION_KEY` (32 bytes as 64 hex or 44 base64 characters; keep it stable or saved keys become unreadable), `PUBLIC_SERVER_URL` (automatic on Render), `CLIENT_URL` (split setup only), `TRUST_PROXY_HOPS` (3 on Render), `NODE_ENV=production` |
 
 Production checklist: HTTPS, a backup of `ENCRYPTION_KEY`, Atlas IP allow-list, log monitoring for `[widget] reply failed`, and a paid AI tier before real customer data flows (see the risks below).
 

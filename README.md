@@ -6,6 +6,8 @@ Businesses teach it with their own PDFs, docs, web pages and FAQs, then add it t
 
 *"Sahayak" (સહાયક / सहायक) means "helper".*
 
+> 🔗 Live app: **https://sahayak-ai-k1hn.onrender.com** (free hosting, so the first visit can take about a minute)
+>
 > 📖 How to use the product, step by step: **[docs/USER_GUIDE.md](docs/USER_GUIDE.md)**
 >
 > 📋 Product analysis, architecture, data model, risks and roadmap: **[docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md)**
@@ -153,7 +155,7 @@ The dashboard reads `VITE_API_URL` (see [client/.env.example](client/.env.exampl
 |---|---|
 | `npm run dev` | API (auto-restart on change) and dashboard (Vite) together |
 | `npm run setup` | Create `server/.env` with fresh secrets |
-| `npm test` | Unit tests (45): provider adapters, Gemini backup model, citations, chunker, encryption, prompt building, HTML extraction, AI-assist prompts and output parsing |
+| `npm test` | Unit tests (46): provider adapters, Gemini backup model, citations, chunker, encryption, prompt building, HTML extraction, AI-assist prompts and output parsing |
 | `npm run test:e2e` | End-to-end suite: boots the API on a throwaway database with a mock LLM, runs 63 checks, then cleans up |
 | `npm run build` | Production build of the dashboard (`client/dist`) |
 | `npm start` | Start the API in production mode |
@@ -172,7 +174,7 @@ Keep the generated `ENCRYPTION_KEY`: if it changes, saved AI provider keys can't
 
 **Other hosts:**
 
-- **One service:** run `npm ci --include=dev && npm run build`, then `npm start` with `SERVE_CLIENT=true`, `NODE_ENV=production` and `PUBLIC_SERVER_URL`. The dashboard, API and `widget.js` share one URL. This works on Railway, Fly.io or a VPS.
+- **One service:** run `npm ci --include=dev && npm run build`, then `npm start` with `SERVE_CLIENT=true`, `NODE_ENV=production` and `PUBLIC_SERVER_URL`. If more than one proxy sits in front of the server, set `TRUST_PROXY_HOPS` to how many there are, so rate limits count each visitor separately. The dashboard, API and `widget.js` share one URL. This works on Railway, Fly.io or a VPS.
 - **Split:** deploy the API (Render or Railway) and the dashboard (Vercel or Netlify) separately. Set `VITE_API_URL` on the dashboard and `CLIENT_URL` and `PUBLIC_SERVER_URL` on the API.
 - **Database:** MongoDB Atlas. For large knowledge bases, set `VECTOR_SEARCH=atlas` and run `npm run atlas:index -w server` once.
 

@@ -16,6 +16,9 @@ services:
         value: production
       - key: SERVE_CLIENT
         value: "true"
+      # Cloudflare and Render's own proxies sit in front of the service.
+      - key: TRUST_PROXY_HOPS
+        value: "3"
       - key: MONGODB_URI
         sync: false
       - key: JWT_SECRET
